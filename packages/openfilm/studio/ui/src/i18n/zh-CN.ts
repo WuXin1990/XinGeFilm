@@ -3257,7 +3257,7 @@ export const zhCN: Words = {
     full: "全屏",
   },
   firstTime: {
-    welcome: "欢迎来到 OpenFilm",
+    welcome: "欢迎来到心哥成片台",
     welcomeSay: "你说想要什么，它做出来。哪里不满意，圈一下就能改。",
     demoAsk: "用这三张照片做一条去看海的短片",
     demoTitle: "去看海",
