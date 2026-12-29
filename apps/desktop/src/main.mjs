@@ -10,10 +10,11 @@
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
 import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, sharedTexture, shell, webFrameMain } from 'electron';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { readFile, rename, stat, unlink } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemsFile, recordProblem } from 'openfilm/problems';
 import { engineFeatures, engineSwitches } from 'openfilm/engine';
@@ -72,6 +73,7 @@ import { EXPORT_COMPLETED } from './i18n/turn-notices.mjs';
 import { exportDockProgress, keepAwake } from './keep-awake.mjs';
 import { studioRestarts } from './studio-restart.mjs';
 import { PROTOCOL, bridgeSchemeOf, createLinks, linkFromArgv, parseBridgeLink, schemeOf } from './deep-links.mjs';
+import { RETURN_FILM_WORDS, buildReturnLink, buildReturnRequest, isReturnFilmPath, pickLatestReturnFilm } from './return-film.mjs';
 import { createBrowser } from './browser.mjs';
 import { actOnChatFile, previewScheme } from './chat-file.mjs';
 import { browserUpdates } from './browser-updates.mjs';
@@ -1078,6 +1080,104 @@ async function openProjectFolder() {
     focusWindow();
   } catch (error) {
     void dialog.showMessageBox(win, { type: 'warning', message: 'This folder can’t be opened as a project.', detail: error.message });
+  }
+}
+
+/** The words the return-film dialogs speak, in the page's language (Chinese and English; others English). */
+const returnWords = () => (appLanguage(state.language, app.getPreferredSystemLanguages()) === 'zh-CN'
+  ? { none: '还没有找到渲染好的成片。', noneDetail: '先在成片台渲染导出 MP4，再回传到导演台。', failed: '回传成片失败。', done: '已回传成片到导演台。', pick: '选择要回传的成片' }
+  : { none: 'No rendered film found yet.', noneDetail: 'Render and export an MP4 in XinGe Film Studio first, then return it to XinGe Director.', failed: 'Returning the film failed.', done: 'Film returned to XinGe Director.', pick: 'Choose the rendered film to return' });
+
+/** The folder of the project in front (the active tab's, by Studio's list), or null when none is open. */
+async function currentProjectFolder() {
+  const tab = tabs?.get(tabs.activeId() ?? '');
+  if (!tab || !studio) return null;
+  const { projects } = await studioApi(ALL_PROJECTS).catch(() => ({ projects: [] }));
+  return projects.find((project) => project.id === tab.projectId)?.path ?? null;
+}
+
+/** Rendered-film candidates in a project: its root and exports/ (one level in), never assets/. */
+async function returnFilmCandidates(folder) {
+  const entries = [];
+  const scan = async (dir, prefix) => {
+    let names;
+    try { names = await readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of names) {
+      if (!entry.isFile()) continue;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (!isReturnFilmPath(rel)) continue;
+      const info = await stat(join(dir, entry.name)).catch(() => null);
+      if (info?.isFile()) entries.push({ rel, mtimeMs: info.mtimeMs, size: info.size });
+    }
+  };
+  await scan(folder, '');
+  await scan(join(folder, 'exports'), 'exports');
+  return entries;
+}
+
+/** A file's SHA-256, read as a stream so a long film is never held whole in memory. */
+function sha256OfFile(path) {
+  return new Promise((resolveHash, reject) => {
+    const hash = createHash('sha256');
+    createReadStream(path).on('data', (chunk) => hash.update(chunk)).on('error', reject)
+      .on('end', () => resolveHash(hash.digest('hex')));
+  });
+}
+
+/**
+ * File › Return Film to XinGe Director: the newest rendered film of the project in front goes back to
+ * 心哥导演台. The one-time request (exchange/return-request.json: token, the film's project-relative
+ * path, its SHA-256 and size, the title) is what 心哥导演台 checks before taking the film; the
+ * xingedirector:// link only wakes it. With no project in front, the person picks the film and its
+ * project is the nearest folder above it holding xinge-project.json or film.html.
+ */
+async function returnFilmToDirector() {
+  const words = returnWords();
+  try {
+    let folder = await currentProjectFolder();
+    let film = folder ? pickLatestReturnFilm(await returnFilmCandidates(folder)) : null;
+    if (folder && !film) {
+      void dialog.showMessageBox(win, { type: 'info', message: words.none, detail: words.noneDetail });
+      return;
+    }
+    if (!folder) {
+      const { canceled, filePaths } = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : null, {
+        title: words.pick, properties: ['openFile'],
+        filters: [{ name: 'MP4 / MOV / WebM', extensions: ['mp4', 'mov', 'webm'] }],
+      });
+      if (canceled || !filePaths[0]) return;
+      const picked = resolve(filePaths[0]);
+      let dir = dirname(picked);
+      for (let up = 0; up < 6 && !folder; up++) {
+        if (existsSync(join(dir, 'xinge-project.json')) || existsSync(join(dir, 'film.html'))) folder = dir;
+        else if (dirname(dir) === dir) break;
+        else dir = dirname(dir);
+      }
+      if (!folder) throw new Error(words.noneDetail);
+      const rel = relative(folder, picked).split(sep).join('/');
+      if (!isReturnFilmPath(rel)) throw new Error(words.noneDetail);
+      const info = await stat(picked);
+      film = { rel, mtimeMs: info.mtimeMs, size: info.size };
+    }
+    const filePath = join(folder, ...film.rel.split('/'));
+    const info = await stat(filePath);
+    let title = basename(folder);
+    try {
+      const manifest = JSON.parse(await readFile(join(folder, 'xinge-project.json'), 'utf8'));
+      if (typeof manifest?.title === 'string' && manifest.title) title = manifest.title;
+    } catch { /* a project without the bridge manifest keeps its folder's name */ }
+    const token = randomUUID();
+    const request = buildReturnRequest({
+      token, createdAt: new Date().toISOString(), file: film.rel,
+      sha256: await sha256OfFile(filePath), byteSize: info.size, title,
+    });
+    await mkdir(join(folder, 'exchange'), { recursive: true });
+    await writeFile(join(folder, 'exchange', 'return-request.json'), `${JSON.stringify(request, null, 2)}\n`, 'utf8');
+    await shell.openExternal(buildReturnLink(folder, token));
+    log(`${new Date().toISOString()} film returned to 心哥导演台: ${filePath}\n`);
+    void dialog.showMessageBox(win, { type: 'info', message: words.done, detail: film.rel });
+  } catch (error) {
+    void dialog.showMessageBox(win, { type: 'warning', message: words.failed, detail: error.message });
   }
 }
 
@@ -2439,7 +2539,7 @@ async function start() {
     const language = appLanguage(state.language, app.getPreferredSystemLanguages());
     if (language === menuLanguage) return;
     menuLanguage = language;
-    Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenuTemplate({
+    const template = applicationMenuTemplate({
       language,
       productName: PRODUCT_NAME,
       packaged: app.isPackaged,
@@ -2468,7 +2568,18 @@ async function start() {
         beta: updates.channel() === 'beta',
         setBeta: (on) => updates.setChannel(on ? 'beta' : 'stable'),
       } : null,
-    })));
+    });
+    /* 回传成片到导演台 sits in File under Open Project (its words in return-film.mjs) */
+    const fileMenu = template.find((item) => Array.isArray(item.submenu)
+      && item.submenu.some((sub) => sub && sub.accelerator === 'CmdOrCtrl+O'));
+    if (fileMenu) {
+      const at = fileMenu.submenu.findIndex((sub) => sub && sub.accelerator === 'CmdOrCtrl+O');
+      fileMenu.submenu.splice(at + 1, 0, {
+        label: RETURN_FILM_WORDS[language] ?? RETURN_FILM_WORDS.en,
+        click: () => void returnFilmToDirector(),
+      });
+    }
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   }
   showMenu();
 
