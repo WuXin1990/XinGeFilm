@@ -16,7 +16,7 @@
 import * as React from 'react';
 import { FrontContext, pageFront } from '@/lib/page-front';
 import { createPortal } from 'react-dom';
-import { CircleHelp, Maximize2, Minimize2, MonitorDown, Puzzle, Settings, SquareArrowDownLeft } from 'lucide-react';
+import { CircleHelp, Maximize2, Minimize2, Puzzle, Settings, SquareArrowDownLeft } from 'lucide-react';
 import { api, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -44,7 +44,6 @@ import { ArchivedChats } from '@/components/ArchivedChats';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
-import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
 import { PLUGIN_ICONS } from '@/components/WorkbenchMark';
 import { usePluginWords } from '@/components/PluginWords';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
@@ -63,7 +62,6 @@ import { topBarTools } from '@/studio/hub';
 import { SpendAsks } from '@/components/SpendAsks';
 import { Tooltip } from '@/components/Tooltip';
 import { shortcutHint } from '@/lib/shortcut-hint';
-import { UpdateButton, WebUpdateButton } from '@/components/UpdateButton';
 import type { useProjectFrame } from './ProjectFrame';
 import { useWiring, useWiringsOf } from './frame';
 import { useHistoryWindow } from './history';
@@ -311,18 +309,6 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       <div className={desktopTabs ? tabStyles.system : 'pointer-events-auto relative flex min-w-0 items-center'}>{appButton}</div>
       {desktopTabs && <ProjectTabs current={projectTitle} onProjects={() => setProjectsOpen(true)} onRenameCurrent={startRename} />}
       <div className="pointer-events-auto relative flex min-w-0 items-center gap-1">
-        {/* Studio in a browser is the lite edition (the edit and the canvas): the desktop app, first and in the brand's
-            colours, beside OpenFilm's mark; what it adds is said in its dialog */}
-        {!studioHost && <Tooltip label={t('desktop.webLimited')} side="bottom" wrap>
-          <button type="button" aria-haspopup="dialog" aria-expanded={desktopOpen} data-desktop-offer="" onClick={() => setDesktopOpen(true)}
-            className="openfilm-brand-button ml-1 flex h-[26px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold"
-            style={{ ...BRAND_FILL, boxShadow: '0 2px 10px -3px var(--brand-wind-mid)' }}>
-            <MonitorDown size={14} strokeWidth={2.1} aria-hidden />
-            {t('nav.desktopGet')}
-          </button>
-        </Tooltip>}
-        <UpdateButton />
-        <WebUpdateButton />
       </div>
       <div className="min-w-0 flex-1" />
       <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">
@@ -725,7 +711,6 @@ export function PageAsks({ frame }: { frame: ReturnType<typeof useProjectFrame> 
   if (!loaded || failure || !front) return null;
   return (
     <>
-      <DesktopDialog open={desktopOpen} onClose={() => setDesktopOpen(false)} />
       <SpendAsks projectId={projectId} />
     </>
   );
