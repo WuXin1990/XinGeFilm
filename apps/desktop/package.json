@@ -4,8 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "productName": "OpenFilm",
-  "description": "OpenFilm for desktop: Studio, with a chat beside it for Claude Code and Codex.",
+  "productName": "心哥成片台",
+  "description": "心哥成片台桌面版：AI 漫剧精剪、花字字幕、动效、调色与导出工作台，定制自 MIT 许可的 OpenFilm。",
+  "author": "心哥AI工作室",
   "main": "src/boot.mjs",
   "scripts": {
     "start": "node scripts/start.mjs",

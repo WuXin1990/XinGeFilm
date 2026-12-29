@@ -1,3 +1,14 @@
+# 心哥成片台（XinGe Film Studio）
+
+心哥成片台是心哥基于开源项目 [OpenFilm](https://github.com/openfilm/openfilm)（MIT License）定制的 AI 漫剧成片工作台：承接心哥导演台生成的镜头，做精剪、花字、字幕、动效包装、调色与成片导出，后续将与心哥导演台打通素材、时间线和 Agent 工作流。
+
+- 本仓库是心哥的定制版，界面品牌为「心哥成片台」，不是 OpenFilm 官方版，也不代表 OpenFilm 官方背书。
+- 原项目版权与署名归 OpenFilm contributors 所有；本定制版遵循 MIT License，协议与商标说明见 [LICENSE](LICENSE)、[TRADEMARK.md](TRADEMARK.md) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 下方保留上游 OpenFilm 的原始 README 作为功能与来源说明；其中官网、下载、社区、账号、积分及官方服务链接均属上游，不应视为心哥成片台的官方渠道。
+- 当前为第一版改名：专属 Logo/图标、应用身份与数据目录分离、安装包命名仍在后续阶段处理，暂不作为正式发布版。
+
+---
+
 <p align="center">
   <img src="docs/logo-light.svg#gh-light-mode-only" alt="OpenFilm" height="48">
   <img src="docs/logo-dark.svg#gh-dark-mode-only" alt="OpenFilm" height="48">

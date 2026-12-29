@@ -1,7 +1,7 @@
 {
   "name": "openfilm-monorepo",
   "private": true,
-  "description": "OpenFilm: the open source AI video agent. The `openfilm` package (the format, the CLI and Studio), the desktop app, and what the clients share with the OpenFilm service.",
+  "description": "心哥成片台 (XinGe Film Studio): XinGe's AI comic-drama finishing studio, customized from the MIT-licensed OpenFilm project; the film format, CLI and Studio package, the desktop app, and shared client code.",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@9.15.9",

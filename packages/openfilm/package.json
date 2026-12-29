@@ -1,16 +1,16 @@
 {
   "name": "openfilm",
   "version": "0.6.1",
-  "description": "The open source AI video agent: films as web pages, the skills that teach your coding agent to make them, the `openfilm` command, and Studio, the editor to change anything in them.",
+  "description": "心哥成片台 (XinGe Film Studio): films as web pages, agent skills, the `openfilm` command, and Studio for AI comic-drama finishing; customized from the MIT-licensed OpenFilm project.",
   "license": "MIT",
-  "homepage": "https://openfilm.dev",
+  "homepage": "https://github.com/WuXin1990/XinGeFilm",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/openfilm/openfilm.git",
+    "url": "git+https://github.com/WuXin1990/XinGeFilm.git",
     "directory": "packages/openfilm"
   },
   "bugs": {
-    "url": "https://github.com/openfilm/openfilm/issues"
+    "url": "https://github.com/WuXin1990/XinGeFilm/issues"
   },
   "keywords": [
     "video",
