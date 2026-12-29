@@ -3294,7 +3294,7 @@ export const en = {
     full: "Full screen",
   },
   firstTime: {
-    welcome: "Welcome to OpenFilm",
+    welcome: "Welcome to XinGe Film Studio",
     welcomeSay: "Say what you want and it makes it. Circle whatever is not right, and it is changed.",
     demoAsk: "Make a short film of our day at the sea",
     demoTitle: "To the sea",
