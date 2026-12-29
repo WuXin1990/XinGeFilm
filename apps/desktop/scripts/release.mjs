@@ -321,8 +321,12 @@ await builder.build({
     },
     appId,
     /* openfilm:// links: a page of openfilm.dev opens the app on what it names (src/deep-links.mjs); OpenFilm Preview
-       its own scheme, so an installed preview never takes openfilm.dev's links (schemeOf) */
-    protocols: [{ name: NAME, schemes: [preview ? 'openfilm-preview' : 'openfilm'] }],
+       its own scheme, so an installed preview never takes openfilm.dev's links (schemeOf). xingefilm:// links:
+       心哥导演台 asks 心哥成片台 to open a project it exported for finishing (bridgeSchemeOf), preview its own */
+    protocols: [
+      { name: NAME, schemes: [preview ? 'openfilm-preview' : 'openfilm'] },
+      { name: preview ? '心哥成片台 Preview' : '心哥成片台', schemes: [preview ? 'xingefilm-preview' : 'xingefilm'] },
+    ],
     productName: NAME,
     copyright: 'Copyright © 2026 OpenFilm',
     electronVersion,

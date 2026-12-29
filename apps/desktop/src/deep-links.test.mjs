@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLinks, linkFromArgv, parseLink, schemeOf } from './deep-links.mjs';
+import { bridgeSchemeOf, createLinks, linkFromArgv, parseBridgeLink, parseLink, schemeOf } from './deep-links.mjs';
 
 test('only openfilm://community/<owner>/<name> is taken, strictly', () => {
   assert.deepEqual(parseLink('openfilm://community/openfilm/replicate'), { kind: 'community', uid: 'openfilm/replicate' });
@@ -47,4 +47,39 @@ test('openfilm:// is the installed OpenFilm\'s alone; every other app takes a sc
   links.came('openfilm://community/a/b');
   links.came('openfilm-dev://community/c/d');
   assert.deepEqual(sent, [{ kind: 'community', uid: 'c/d' }]);
+});
+
+test('xingefilm://open takes an absolute project folder and a uuid token, strictly', () => {
+  const token = '3f8a2c1e-1234-4abc-9def-0123456789ab';
+  assert.deepEqual(
+    parseBridgeLink(`xingefilm://open?project=${encodeURIComponent('C:\\Users\\wu\\XinGeFilm Projects\\漫剧一集')}&token=${token}`),
+    { kind: 'bridge-open', project: 'C:\\Users\\wu\\XinGeFilm Projects\\漫剧一集', token });
+  assert.deepEqual(
+    parseBridgeLink(`xingefilm://open?project=${encodeURIComponent('/Users/wu/XinGeFilm Projects/ep1')}&token=${token.toUpperCase()}`),
+    { kind: 'bridge-open', project: '/Users/wu/XinGeFilm Projects/ep1', token });
+  for (const bad of [
+    `xingefilm://open?project=${encodeURIComponent('relative/folder')}&token=${token}`,
+    `xingefilm://open?project=${encodeURIComponent('C:\\a')}`,
+    `xingefilm://open?project=${encodeURIComponent('C:\\a')}&token=not-a-uuid`,
+    `xingefilm://settings?project=${encodeURIComponent('C:\\a')}&token=${token}`,
+    `xingefilm://open/extra?project=${encodeURIComponent('C:\\a')}&token=${token}`,
+    `https://open?project=${encodeURIComponent('C:\\a')}&token=${token}`,
+    `xingefilm://open?project=${encodeURIComponent(`C:\\${'x'.repeat(1200)}`)}&token=${token}`,
+    42, null]) {
+    assert.equal(parseBridgeLink(bad), null, String(bad));
+  }
+});
+
+test('xingefilm:// is the installed 心哥成片台\'s alone; every other app takes a bridge scheme of its own, the bench none', () => {
+  const token = '3f8a2c1e-1234-4abc-9def-0123456789ab';
+  assert.equal(bridgeSchemeOf('release', 'dev.openfilm.desktop'), 'xingefilm');
+  assert.equal(bridgeSchemeOf('preview', 'dev.openfilm.desktop.preview'), 'xingefilm-preview');
+  assert.equal(bridgeSchemeOf('dev', 'dev.openfilm.desktop.dev'), 'xingefilm-dev');
+  assert.equal(bridgeSchemeOf('dev', 'dev.openfilm.desktop.dev.sound'), 'xingefilm-dev-sound');
+  assert.equal(bridgeSchemeOf('bench', 'dev.openfilm.desktop.bench'), null);
+  const link = `xingefilm-dev://open?project=${encodeURIComponent('/tmp/ep1')}&token=${token}`;
+  assert.deepEqual(parseBridgeLink(link, 'xingefilm-dev'), { kind: 'bridge-open', project: '/tmp/ep1', token });
+  assert.equal(parseBridgeLink(link.replace('xingefilm-dev', 'xingefilm'), 'xingefilm-dev'), null);
+  assert.equal(parseBridgeLink(link, null), null);
+  assert.equal(linkFromArgv(['/app', link], 'xingefilm-dev'), link);
 });

@@ -12,6 +12,7 @@
 import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, sharedTexture, shell, webFrameMain } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFile, rename, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemsFile, recordProblem } from 'openfilm/problems';
@@ -70,7 +71,7 @@ import { turnNotice } from './turn-notices.mjs';
 import { EXPORT_COMPLETED } from './i18n/turn-notices.mjs';
 import { exportDockProgress, keepAwake } from './keep-awake.mjs';
 import { studioRestarts } from './studio-restart.mjs';
-import { PROTOCOL, createLinks, linkFromArgv, schemeOf } from './deep-links.mjs';
+import { PROTOCOL, bridgeSchemeOf, createLinks, linkFromArgv, parseBridgeLink, schemeOf } from './deep-links.mjs';
 import { createBrowser } from './browser.mjs';
 import { actOnChatFile, previewScheme } from './chat-file.mjs';
 import { browserUpdates } from './browser-updates.mjs';
@@ -170,7 +171,25 @@ const links = createLinks({
 const devArgs = process.defaultApp && process.argv[1] ? [process.execPath, [resolve(process.argv[1])]] : [];
 if (SCHEME) app.setAsDefaultProtocolClient(SCHEME, ...devArgs);
 if (SCHEME !== PROTOCOL && app.isDefaultProtocolClient(PROTOCOL, ...devArgs)) app.removeAsDefaultProtocolClient(PROTOCOL, ...devArgs);
-app.on('open-url', (event, url) => { event.preventDefault(); links.came(url); });
+/* `xingefilm://open?project=…&token=…` links (deep-links.mjs): 心哥导演台 asks this app to open a project it
+   exported for finishing. The link alone proves nothing — any web page can send one — so a project is opened
+   only when its own exchange/open-request.json carries the same token, fresh (openBridgeProject below). A link
+   that comes before Studio is up waits in the queue; runStudio drains it once Studio and the tabs are ready */
+const BRIDGE_SCHEME = bridgeSchemeOf(FLAVOR, IDENTITY.bundleId);
+if (BRIDGE_SCHEME) app.setAsDefaultProtocolClient(BRIDGE_SCHEME, ...devArgs);
+/** @type {import('./deep-links.mjs').BridgeLink[]} */
+const bridgeQueue = [];
+let bridgeReady = false;
+/** A bridge link came (its address): queued, and drained at once when Studio is up. True when it was one. */
+function cameBridge(url) {
+  const link = parseBridgeLink(url, BRIDGE_SCHEME);
+  if (!link) return false;
+  bridgeQueue.push(link);
+  if (bridgeReady) void drainBridgeQueue();
+  return true;
+}
+app.on('open-url', (event, url) => { event.preventDefault(); if (!cameBridge(url)) links.came(url); });
+cameBridge(linkFromArgv(process.argv, BRIDGE_SCHEME));
 links.came(linkFromArgv(process.argv, SCHEME));
 
 if (!app.requestSingleInstanceLock()) {
@@ -182,7 +201,7 @@ if (!app.requestSingleInstanceLock()) {
   appLog.flush();
   app.exit(0);
 } else {
-  app.on('second-instance', (_event, argv) => { focusWindow(); links.came(linkFromArgv(argv, SCHEME)); });
+  app.on('second-instance', (_event, argv) => { focusWindow(); cameBridge(linkFromArgv(argv, BRIDGE_SCHEME)); links.came(linkFromArgv(argv, SCHEME)); });
   app.whenReady().then(start).catch((error) => {
     console.error(error);
     appLog.flush();
@@ -1062,6 +1081,49 @@ async function openProjectFolder() {
   }
 }
 
+/**
+ * A `xingefilm://open` link from 心哥导演台: open its project, but only on proof the person just asked for it
+ * there — the project's exchange/open-request.json (written by 心哥导演台 beside the export) must carry the
+ * link's token, be at most 30 minutes old, and the folder must be a bridge project (film.html and a
+ * xinge-project.json whose format is xinge-bridge). Anything else is let go quietly, said in the log only:
+ * any web page can send such a link, so it must never pop anything up or open a folder by itself. A request
+ * that opened its project is consumed (renamed .opened), so the same link cannot open it twice.
+ * @param {import('./deep-links.mjs').BridgeLink} link
+ */
+async function openBridgeProject(link) {
+  const refuse = (why) => log(`${new Date().toISOString()} bridge link refused (${why}): ${link.project}\n`);
+  const requestPath = join(link.project, 'exchange', 'open-request.json');
+  let request;
+  try { request = JSON.parse(await readFile(requestPath, 'utf8')); } catch { return refuse('no readable open request'); }
+  if (request?.format !== 'xinge-bridge-open' || request?.version !== 1 || request?.source !== '心哥导演台') return refuse('not a bridge open request');
+  if (typeof request.token !== 'string' || request.token.toLowerCase() !== link.token) return refuse('token mismatch');
+  const age = Date.now() - Date.parse(request.createdAt);
+  if (!Number.isFinite(age) || age < -5 * 60_000 || age > 30 * 60_000) return refuse('open request not fresh');
+  try {
+    if (!(await stat(join(link.project, 'film.html'))).isFile()) return refuse('no film.html');
+    const manifest = JSON.parse(await readFile(join(link.project, 'xinge-project.json'), 'utf8'));
+    if (manifest?.format !== 'xinge-bridge') return refuse('not a bridge project');
+  } catch { return refuse('not a bridge project'); }
+  try {
+    await studioApi('/api/open', 'POST', { path: link.project, fallback: 0 });
+  } catch (error) {
+    return refuse(`Studio would not open it: ${error.message}`);
+  }
+  focusWindow();
+  log(`${new Date().toISOString()} bridge link opened: ${link.project}\n`);
+  /* consumed: the same link sent again finds no fresh request and is refused */
+  await unlink(`${requestPath}.opened`).catch(() => {});
+  await rename(requestPath, `${requestPath}.opened`).catch(() => unlink(requestPath).catch(() => {}));
+}
+
+/** The bridge links that came, one at a time, once Studio is up (runStudio). */
+async function drainBridgeQueue() {
+  while (bridgeQueue.length && studio && !quitting) {
+    const link = bridgeQueue.shift();
+    await openBridgeProject(link).catch((error) => log(`${new Date().toISOString()} bridge link failed: ${error.message}\n`));
+  }
+}
+
 /* the person's yes to a connector on this computer (connectors.mjs confirmLocal): what its entry says the agent may
    do in the app, else what OpenFilm runs */
 const CONNECTOR_LOCAL = {
@@ -1311,20 +1373,26 @@ async function runStudio(env, ffmpegSetup, ownFfmpeg) {
   /* a Studio started again hears where the agents are working */
   tellWorking(localAgents?.working() ?? []);
   /* the first time, the tabs (and the editors left in windows of their own); a Studio started again: each page stays where it was */
-  if (!tabs) { await openTabs(); restoreBenches(); return; }
-  for (const b of benchPages.values()) {
-    const page = b.view.webContents;
-    if (page.isDestroyed()) continue;
-    const at = page.getURL();
-    recoveries.get(b.view).studioMoved(pageAddress(null, at.startsWith('http') ? new URL(at).pathname : `/projects/${encodeURIComponent(b.projectId)}`));
+  if (!tabs) { await openTabs(); restoreBenches(); }
+  else {
+    for (const b of benchPages.values()) {
+      const page = b.view.webContents;
+      if (page.isDestroyed()) continue;
+      const at = page.getURL();
+      recoveries.get(b.view).studioMoved(pageAddress(null, at.startsWith('http') ? new URL(at).pathname : `/projects/${encodeURIComponent(b.projectId)}`));
+    }
+    for (const [id, v] of views) {
+      const page = v.webContents;
+      if (page.isDestroyed()) continue;
+      const at = page.getURL();
+      /* A tab may close or navigate during recovery. Each remaining tab still gets the new Studio address. */
+      recoveries.get(v).studioMoved(pageAddress(tabs.get(id), at.startsWith('http') ? new URL(at).pathname : null));
+    }
   }
-  for (const [id, v] of views) {
-    const page = v.webContents;
-    if (page.isDestroyed()) continue;
-    const at = page.getURL();
-    /* A tab may close or navigate during recovery. Each remaining tab still gets the new Studio address. */
-    recoveries.get(v).studioMoved(pageAddress(tabs.get(id), at.startsWith('http') ? new URL(at).pathname : null));
-  }
+  /* Studio and the tabs are up: a 心哥导演台 bridge link that opened the app (or came while Studio started)
+     opens its project now, and later ones as they come */
+  bridgeReady = true;
+  void drainBridgeQueue();
 }
 
 /** The desktop owns Studio. Its quit-when-idle endpoint reports work without shutting it down. */
