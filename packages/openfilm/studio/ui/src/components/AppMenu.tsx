@@ -198,7 +198,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
         className={styles.row} data-active={community ? '' : undefined}
         onMouseEnter={() => openCommunity()} onMouseLeave={hideCommunitySoon}
         onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); openCommunity(true); } }} onClick={(event) => { openCommunity(event.detail === 0); if (event.detail > 0) focusPanel(true); }}>
-        <span className="of-menu-icon"><Users aria-hidden /></span><span className={styles.label}>{t('appMenu.community')}</span><ChevronRight aria-hidden />
+        <span className="of-menu-icon"><Users aria-hidden /></span><span className={styles.label}>联系心哥</span><ChevronRight aria-hidden />
       </button>
       {link('appMenu.feedback', PRODUCT_LINKS.feedback, <MessageSquare />)}
       {link('appMenu.star', PRODUCT_LINKS.github, <Star />)}
@@ -209,7 +209,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       onFocusCapture={() => { focused.current = true; popup.setOpen(true); }} onKeyDown={(event) => onKeyDown(event, true)} onBlur={onBlur}>
       <AccountsList onPick={() => dismiss(true)} toast={toast} />
     </div> : null}
-    {community ? <div ref={flyout} id={`${id}-community`} data-community-menu role="menu" tabIndex={-1} aria-label={t('appMenu.community')}
+    {community ? <div ref={flyout} id={`${id}-community`} data-community-menu role="menu" tabIndex={-1} aria-label="联系心哥"
       className={styles.flyout} style={{ left: position?.left ?? `calc(100% + ${SIDE_GAP}px)`, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
       onMouseEnter={() => openCommunity()} onMouseLeave={hideCommunitySoon}
       onFocusCapture={() => { focused.current = true; popup.setOpen(true); }} onKeyDown={(event) => onKeyDown(event, true)} onBlur={onBlur}>
