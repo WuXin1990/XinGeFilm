@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { FLAVORS, flavorName } from './flavor.mjs';
+import { FLAVORS, devIdentity, flavorName, folderDataDir } from './flavor.mjs';
 
 test('which app this is: packaged, the release unless built as the preview; from source, dev when asked', () => {
   assert.equal(flavorName({}, true, null), 'release');
@@ -12,27 +12,31 @@ test('which app this is: packaged, the release unless built as the preview; from
   assert.equal(flavorName({}, false), 'release');
 });
 
-test('the preview shares nothing with an installed OpenFilm or the dev app', () => {
-  const { release, preview, dev } = FLAVORS;
-  for (const other of [release, dev]) {
-    assert.notEqual(preview.productName, other.productName);
-    assert.notEqual(preview.bundleId, other.bundleId);
-    assert.notEqual(preview.studioPort, other.studioPort);
-    assert.notEqual(preview.studioHome, other.studioHome);
+test('no flavour shares identity, port, home or library with the original OpenFilm or each other', () => {
+  const all = [...Object.values(FLAVORS), devIdentity('sound')];
+  for (const f of all) {
+    assert.match(f.bundleId, /^cn\.xinge\.film(\.|$)/);
+    assert.notEqual(f.studioPort, 4747);
+    assert.ok(!String(f.studioHome).includes('.openfilm'), f.studioHome);
+    assert.ok(!String(f.library).includes(join('OpenFilm', 'Projects')), f.library);
+    assert.equal(f.sharedHome, f.studioHome, 'prefs are this app\'s own, never the original\'s');
+    assert.ok(f.saved && f.exports && f.skills);
   }
-  assert.ok(preview.studioHome, 'its own Studio home, not the machine\'s ~/.openfilm');
+  for (const key of ['productName', 'bundleId', 'studioPort', 'studioHome', 'library']) {
+    assert.equal(new Set(all.map((f) => f[key])).size, all.length, key);
+  }
+  assert.equal(FLAVORS.release.bundleId, 'cn.xinge.film');
+  assert.equal(FLAVORS.release.studioPort, 5147);
 });
 
-test('every app makes its projects in the person\'s one library', () => {
-  for (const flavor of Object.values(FLAVORS)) {
-    assert.equal(flavor.library, null);
-    /* the folder the person chose for it is kept in the machine's Studio home */
-    assert.equal(flavor.sharedHome ?? join(homedir(), '.openfilm'), join(homedir(), '.openfilm'));
-  }
+test('the Windows folder version keeps everything in data/ beside the exe', () => {
+  assert.equal(folderDataDir('D:\\心哥成片台\\心哥成片台.exe', 'win32', true), 'D:\\心哥成片台\\data');
+  assert.equal(folderDataDir('D:\\心哥成片台\\心哥成片台 Preview.exe', 'win32', true, true), 'D:\\心哥成片台\\data-preview');
+  assert.equal(folderDataDir('/Applications/心哥成片台.app/Contents/MacOS/心哥成片台', 'darwin', true), null);
+  assert.equal(folderDataDir('D:\\dev\\electron.exe', 'win32', false), null, 'from source, no exe-side data');
 });
 
-test('a lane of the dev app shares nothing but the library with the dev app or another lane', async () => {
-  const { devIdentity } = await import('./flavor.mjs');
+test('a lane of the dev app shares nothing with release, preview, dev or another lane', () => {
   assert.equal(devIdentity(undefined), FLAVORS.dev);
   assert.equal(devIdentity('Not A Name'), FLAVORS.dev);
   const sound = devIdentity('sound');
@@ -42,9 +46,9 @@ test('a lane of the dev app shares nothing but the library with the dev app or a
     assert.notEqual(sound.productName, other.productName);
     assert.notEqual(sound.bundleId, other.bundleId);
     assert.notEqual(sound.studioHome, other.studioHome);
+    assert.notEqual(sound.library, other.library);
     assert.ok(Math.abs(sound.studioPort - other.studioPort) >= 3, 'a Studio uses its port and the two after it');
   }
   assert.equal(sound.productName, '心哥成片台 Dev sound');
-  assert.equal(sound.library, null);
-  assert.equal(sound.sharedHome, join(homedir(), '.openfilm'));
+  assert.ok(sound.studioHome.startsWith(join(homedir(), '.xingefilm-dev-sound')));
 });

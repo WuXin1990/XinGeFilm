@@ -33,10 +33,10 @@ test('any other error is not taken for a missing installation', () => {
 test('the person is told the folder they installed in and given the installer for their computer', () => {
   assert.equal(installFolder('C:\\Program Files\\OpenFilm\\resources', 'win32'), 'C:\\Program Files\\OpenFilm');
   assert.equal(installFolder('/Applications/OpenFilm.app/Contents/Resources', 'darwin'), '/Applications/OpenFilm.app');
-  assert.equal(installerAddress('win32', 'x64'), 'https://openfilm.dev/download/desktop/win/x64/OpenFilm-Setup-x64.exe');
-  assert.equal(installerAddress('win32', 'arm64'), 'https://openfilm.dev/download/desktop/win/x64/OpenFilm-Setup-x64.exe');
-  assert.equal(installerAddress('darwin', 'arm64'), 'https://openfilm.dev/download/desktop/mac/arm64/OpenFilm-arm64.dmg');
-  assert.equal(installerAddress('darwin', 'x64'), 'https://openfilm.dev/download/desktop/mac/x64/OpenFilm-x64.dmg');
+  assert.equal(installerAddress('win32', 'x64'), 'https://github.com/WuXin1990/XinGeFilm');
+  assert.equal(installerAddress('win32', 'arm64'), 'https://github.com/WuXin1990/XinGeFilm');
+  assert.equal(installerAddress('darwin', 'arm64'), 'https://github.com/WuXin1990/XinGeFilm');
+  assert.equal(installerAddress('darwin', 'x64'), 'https://github.com/WuXin1990/XinGeFilm');
 });
 
 test('the message is in each of the app\'s languages', () => {

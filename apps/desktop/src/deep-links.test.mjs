@@ -29,12 +29,12 @@ test('a link is found among a process\'s arguments, kept until the page takes it
   assert.equal(links.take(), null);
 });
 
-test('openfilm:// is the installed OpenFilm\'s alone; every other app takes a scheme of its own, the bench none', () => {
-  assert.equal(schemeOf('release', 'dev.openfilm.desktop'), 'openfilm');
-  assert.equal(schemeOf('dev', 'dev.openfilm.desktop.dev'), 'openfilm-dev');
-  assert.equal(schemeOf('dev', 'dev.openfilm.desktop.dev.sound'), 'openfilm-dev-sound');
-  assert.equal(schemeOf('preview', 'dev.openfilm.desktop.preview'), 'openfilm-preview');
-  assert.equal(schemeOf('bench', 'dev.openfilm.desktop.bench'), null);
+test('openfilm:// is the original OpenFilm\'s alone; 心哥成片台 takes no scheme but xingefilm://', () => {
+  assert.equal(schemeOf('release', 'cn.xinge.film'), null, '心哥成片台 never takes the original openfilm:// scheme');
+  assert.equal(schemeOf('dev', 'cn.xinge.film.dev'), null);
+  assert.equal(schemeOf('dev', 'cn.xinge.film.dev.sound'), null);
+  assert.equal(schemeOf('preview', 'cn.xinge.film.preview'), null);
+  assert.equal(schemeOf('bench', 'cn.xinge.film.bench'), null);
   /* OpenFilm Dev takes its own links, never openfilm.dev's */
   assert.deepEqual(parseLink('openfilm-dev://community/a/b', 'openfilm-dev'), { kind: 'community', uid: 'a/b' });
   assert.equal(parseLink('openfilm://community/a/b', 'openfilm-dev'), null);
@@ -72,11 +72,11 @@ test('xingefilm://open takes an absolute project folder and a uuid token, strict
 
 test('xingefilm:// is the installed 心哥成片台\'s alone; every other app takes a bridge scheme of its own, the bench none', () => {
   const token = '3f8a2c1e-1234-4abc-9def-0123456789ab';
-  assert.equal(bridgeSchemeOf('release', 'dev.openfilm.desktop'), 'xingefilm');
-  assert.equal(bridgeSchemeOf('preview', 'dev.openfilm.desktop.preview'), 'xingefilm-preview');
-  assert.equal(bridgeSchemeOf('dev', 'dev.openfilm.desktop.dev'), 'xingefilm-dev');
-  assert.equal(bridgeSchemeOf('dev', 'dev.openfilm.desktop.dev.sound'), 'xingefilm-dev-sound');
-  assert.equal(bridgeSchemeOf('bench', 'dev.openfilm.desktop.bench'), null);
+  assert.equal(bridgeSchemeOf('release', 'cn.xinge.film'), 'xingefilm');
+  assert.equal(bridgeSchemeOf('preview', 'cn.xinge.film.preview'), 'xingefilm-preview');
+  assert.equal(bridgeSchemeOf('dev', 'cn.xinge.film.dev'), 'xingefilm-dev');
+  assert.equal(bridgeSchemeOf('dev', 'cn.xinge.film.dev.sound'), 'xingefilm-dev-sound');
+  assert.equal(bridgeSchemeOf('bench', 'cn.xinge.film.bench'), null);
   const link = `xingefilm-dev://open?project=${encodeURIComponent('/tmp/ep1')}&token=${token}`;
   assert.deepEqual(parseBridgeLink(link, 'xingefilm-dev'), { kind: 'bridge-open', project: '/tmp/ep1', token });
   assert.equal(parseBridgeLink(link.replace('xingefilm-dev', 'xingefilm'), 'xingefilm-dev'), null);

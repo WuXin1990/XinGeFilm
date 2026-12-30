@@ -11,6 +11,11 @@ const common = [
 
 const groups = {
   'apps/desktop/': [
+    'apps/desktop/src/flavor.test.mjs',
+    'apps/desktop/src/deep-links.test.mjs',
+    'apps/desktop/src/return-film.test.mjs',
+    'apps/desktop/src/install-incomplete.test.mjs',
+    'apps/desktop/src/xinge-contact.test.mjs',
     'apps/desktop/src/agent-usage.test.mjs',
     'apps/desktop/src/hevc-*.test.mjs',
     'apps/desktop/src/menu.test.mjs',

@@ -54,3 +54,10 @@ a.account:hover { background: var(--bg-hover); }
 .pageClose { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--text-muted); }
 .pageClose:hover { background: var(--bg-hover); color: var(--text); }
 .pageAction:focus-visible, .pageClose:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.contact { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.contact > strong { font-size: 12px; font-weight: 600; color: var(--text); }
+.contact > small { font-size: 11.5px; color: var(--text-muted); }
+.contact > img { border-radius: 8px; background: #fff; }
+.contact > a { font-size: 11.5px; color: var(--text-muted); }
+.contact > a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }

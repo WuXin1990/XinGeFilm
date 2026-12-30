@@ -14,17 +14,16 @@ import React from 'react';
 import { Check, ChevronRight, ChevronsUpDown, LogIn, LogOut, MessageSquare, Plus, Settings2, Star, UserRound, Users, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
-import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
 import { openPlugins } from '@/lib/plugins-window';
-import { CREATOR_CHANNELS, CREATOR_HANDLE, discordChannel, PRODUCT_LINKS } from '@/lib/product-links';
+import { PRODUCT_LINKS, XINGE_CONTACT } from '@/lib/product-links';
+import { XINGE_WECHAT_QR } from '../assets/xinge-wechat-qr';
 import { accountOf } from '@/lib/account';
 import { profilesSeen, useOwnCommunityProfile, useOwnProfileSeen } from '@/lib/community-profiles';
 import { useCommunityService } from '@/lib/community-service';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { BrandLogo } from './BrandLogo';
 import { Popover } from './Popover';
-import { SocialLogo, type SocialPlatform } from './SocialLogo';
 import { Tooltip } from './Tooltip';
 import { Toast, useToast } from './Toast';
 import { Avatar } from './settings/AccountGroup';
@@ -78,8 +77,6 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
   const closeTimer = React.useRef<number | null>(null);
   const focused = React.useRef(false);
   const id = React.useId();
-  const chinese = language === 'zh-CN';
-  const socials = CREATOR_CHANNELS.filter(channel => chinese || channel.id === 'instagram' || channel.id === 'youtube');
 
   const stopTimer = React.useCallback(() => {
     if (closeTimer.current !== null) { window.clearTimeout(closeTimer.current); closeTimer.current = null; }
@@ -172,29 +169,6 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       <span className="of-menu-icon" aria-hidden>{icon}</span><span className={styles.label}>{t(label)}</span>
     </a>
   );
-  const social = (channel: { id: SocialPlatform; href: string }) => {
-    const name = channel.id === 'discord' ? 'Discord' : t(`appMenu.social.${channel.id}`);
-    return <Tooltip key={channel.id} label={name} side="bottom">
-      <a role="menuitem" tabIndex={-1} className={styles.logo} aria-label={name} href={channel.href} target="_blank" rel="noreferrer" onClick={() => dismiss(true)}>
-        <SocialLogo platform={channel.id} />
-      </a>
-    </Tooltip>;
-  };
-  const weChat = (group = false) => {
-    const label = t(group ? 'appMenu.weChatGroup' : 'appMenu.weChatCopy').replace('{handle}', CREATOR_HANDLE);
-    return <Tooltip label={label} side="bottom">
-      <button type="button" role="menuitem" tabIndex={-1} className={styles.logo} aria-label={label} onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(CREATOR_HANDLE);
-          toast.show(t(group ? 'appMenu.weChatGroupCopied' : 'appMenu.weChatCopied').replace('{handle}', CREATOR_HANDLE));
-        } catch {
-          if (group) toast.show(t('appMenu.weChatGroupHint').replace('{handle}', CREATOR_HANDLE));
-          else toast.showError(t('appMenu.weChatCopyFailed').replace('{handle}', CREATOR_HANDLE));
-        }
-      }}><SocialLogo platform="wechat" /></button>
-    </Tooltip>;
-  };
-
   const showsAccount = sidebar || account;
   const menuLabel = t(showsAccount ? 'settings.account.group' : 'project.appMenu');
   const row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => (
@@ -239,13 +213,17 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       className={styles.flyout} style={{ left: position?.left ?? `calc(100% + ${SIDE_GAP}px)`, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
       onMouseEnter={() => openCommunity()} onMouseLeave={hideCommunitySoon}
       onFocusCapture={() => { focused.current = true; popup.setOpen(true); }} onKeyDown={(event) => onKeyDown(event, true)} onBlur={onBlur}>
-      <div className={styles.communityGroup} role="group" aria-label={t('appMenu.officialCommunity')}>
-        <p className={styles.groupLabel}>{t('appMenu.officialCommunity')}</p>
-        <div className={styles.logos}>{social(discordChannel(studioHost ? language : 'en'))}{chinese ? weChat(true) : null}</div>
-      </div>
-      <div className={styles.communityGroup} role="group" aria-label={CREATOR_HANDLE}>
-        <p className={styles.groupLabel}>{CREATOR_HANDLE}</p>
-        <div className={styles.logos}>{chinese ? weChat() : null}{socials.map(social)}</div>
+      <div className={styles.communityGroup} role="group" aria-label="联系心哥" data-xinge-contact="">
+        <p className={styles.groupLabel}>联系心哥</p>
+        <p className={styles.groupLabel}>抖音：{XINGE_CONTACT.douyin}</p>
+        <img src={XINGE_WECHAT_QR} alt="心哥微信二维码" width={148} height={148} style={{ borderRadius: 8, background: '#fff' }} />
+        <p className={styles.groupLabel}>微信扫一扫加心哥</p>
+        <a role="menuitem" tabIndex={-1} className={styles.row} href={XINGE_CONTACT.api} target="_blank" rel="noreferrer" onClick={() => dismiss(true)}>
+          <span className={styles.label}>心哥API</span>
+        </a>
+        <a role="menuitem" tabIndex={-1} className={styles.row} href={XINGE_CONTACT.github} target="_blank" rel="noreferrer" onClick={() => dismiss(true)}>
+          <span className={styles.label}>GitHub：WuXin1990</span>
+        </a>
       </div>
     </div> : null}
   </Popover><Toast toast={toast.current} /></>;

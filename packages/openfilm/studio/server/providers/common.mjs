@@ -25,16 +25,25 @@ const unfenced = (/** @type {string} */ answer) => {
   return s.trim();
 };
 
+/** 心哥成片台 local mode (the desktop app sets XINGE_LOCAL_MODE=1): the original OpenFilm account/community
+ * service is not this app's service, so its address resolves to a dead local one and no account, community
+ * or credits request ever reaches openfilm.dev. BYOK providers (their own hosts/keys) are unaffected. */
+export const XINGE_LOCAL_SERVICE = 'http://127.0.0.1:9/xinge-local-mode';
+
 /** A service's address: the public one, or `OPENFILM_<NAME>_URL` (a test server, a proxy). */
-export const serviceUrl = (/** @type {string} */ name, /** @type {string} */ fallback) =>
-  withoutTrailing(process.env[`OPENFILM_${name}_URL`]?.trim() || fallback, '/');
+export const serviceUrl = (/** @type {string} */ name, /** @type {string} */ fallback) => {
+  if (process.env.XINGE_LOCAL_MODE === '1' && (name === 'API' || String(fallback).includes('openfilm.dev'))) {
+    return XINGE_LOCAL_SERVICE;
+  }
+  return withoutTrailing(process.env[`OPENFILM_${name}_URL`]?.trim() || fallback, '/');
+};
 
 /** This OpenFilm's version, read when it is first asked for. @type {string | undefined} */
 let version;
 /** How OpenFilm names itself to a place open to everyone that asks it of each program: its name, its version, and where its makers are reached. */
 export const programHeaders = () => {
   version ??= /** @type {string} */ (JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).version);
-  return { 'user-agent': `OpenFilm/${version} (https://openfilm.dev; https://github.com/openfilm/openfilm)` };
+  return { 'user-agent': `XinGeFilm/${version} (https://xingeapi.traesite.cn; https://github.com/WuXin1990/XinGeFilm)` };
 };
 
 /** A service between two of its own processes (a release restarting it), or a gateway before it that lost it a moment. */

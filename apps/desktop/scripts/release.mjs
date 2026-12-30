@@ -1,44 +1,25 @@
 /**
- * Build the app people install: `pnpm --filter @openfilm/desktop release` (`--arch=x64` for Intel Macs, default this
- * machine's; `--unsigned` for a local try; `--platform=win --arch=x64|arm64` for the Windows installer;
- * `--platform=linux --arch=x64 [--target=deb,AppImage]` for Linux `.deb` and `.AppImage` packages, default on
- * Linux; `--official` for the project's own build; `--preview` for "OpenFilm Preview", an app of its own to try a
- * build in).
+ * Build 心哥成片台 (XinGe Film Studio, customized from the MIT-licensed OpenFilm):
+ * `pnpm --filter @openfilm/desktop release` (`--arch=x64|arm64`; `--unsigned` for a local try;
+ * `--platform=win --arch=x64` for the Windows folder version — the default Windows target is `dir`:
+ * unzip once, run 心哥成片台.exe inside, everything it keeps goes in data/ beside the exe;
+ * `--platform=win --target=nsis` for the installer instead; `--platform=linux --arch=x64
+ * [--target=deb,AppImage]` for Linux; `--preview` for "心哥成片台 Preview", an app of its own).
  *
- * Which build it is comes from the `openfilm` package's product files: a build of this source uses product.json,
- * empty in the repository (no update feed: the app never looks for updates); `--official` uses product.official.json
- * (the update feed under its `desktop.updates`).
+ * No upstream update feed, ever: the staged `openfilm` package gets product.json (empty feed, the app
+ * never looks for updates). `--official` (the upstream OpenFilm release) is refused. Nothing is uploaded
+ * and no Release/tag is made by this script.
  *
- *   1. the window's page (shell/: Studio's editor with the chat beside it) and Studio's editor on its own (the
- *      `openfilm` package's UI) are built (the chat's `@openfilm/shared` is bundled into the page);
- *   2. a stage folder gets the app's own files and a plain npm install of what it needs at run time: the `openfilm`
- *      package as `npm pack` makes it (what npm would publish), the agents' ACP adapters
- *      and the updater. Optional dependencies are left out: the adapters would bring the makers' own Claude Code and
- *      Codex programs (200–330 MB each), and the app uses the person's own installation instead (src/agents.mjs).
- *      The staged `openfilm` package gets the build's product.json;
- *   2b. the programs the app needs that are not node modules, for the platform and chip built for, in the app's
- *      resources (runtime/; src/main.mjs puts them to use): ffmpeg and ffprobe with their license (src/ffmpeg-runtime.mjs),
- *      the headless browser Studio and `openfilm` draw pages in (Playwright's, the revision the staged
- *      playwright-core takes), and the Node the app's own Node programs run on (scripts/bundled-node.mjs,
- *      src/node-runtime.mjs), plus the camera and Metal helpers on macOS. Bundling these programs avoids a
- *      download on first start over a slow or blocked connection.
- *   3. electron-builder makes the .dmg (to download) and the .zip (for updates), with Electron's RunAsNode fuse off
- *      (no program on the computer can run code as OpenFilm, so none can use what the person let OpenFilm use: the
- *      microphone, the camera), signed with the Developer ID
- *      OPENFILM_SIGN_IDENTITY ("Name (TEAMID)") and notarized (APPLE_TEAM_ID, the `openfilm-notary` keychain profile or
- *      OPENFILM_NOTARY_PROFILE), with the update feed written in (none without one). Without OPENFILM_SIGN_IDENTITY
- *      and APPLE_TEAM_ID the build is unsigned, as with --unsigned.
+ *   1. the window's page (shell/) and Studio's editor on its own (the `openfilm` package's UI) are built;
+ *   2. a stage folder gets the app's own files and a plain npm install of what it needs at run time;
+ *   2b. ffmpeg, the headless browser, Node and platform helpers for the target, in resources/runtime;
+ *   3. electron-builder makes the package (Windows folder/installer, Linux .deb/.AppImage, Mac .dmg/.zip),
+ *      with Electron's RunAsNode fuse off. Windows builds are not code-signed: SmartScreen asks once,
+ *      "More info" then "Run anyway". The program's icon and version are written into 心哥成片台.exe
+ *      with resedit (rcedit would need wine).
  *
- *   4. the .dmg is signed and notarized too, so the download itself opens without a warning.
- *
- * Windows: an NSIS installer (OpenFilm-Setup-<version>-<arch>.exe, per user, no admin) and its feed (latest.yml). It is
- * built on this Mac: the program's icon and version are written into OpenFilm.exe with resedit (rcedit would need
- * wine). Not code-signed yet (no Windows certificate): SmartScreen asks once, "More info" → "Run anyway".
- * Installing, updating and uninstalling remove the program's own files only (build/installer.nsh): whatever else is
- * in the installation folder stays.
- *
- * Output: .release/<arch>/out (git-ignored). Nothing is uploaded: official builds are published by the project's
- * release pipeline.
+ * Output: .release/<platform>-<arch>/out (git-ignored); the Windows folder version is out/win-unpacked,
+ * its root holding 心哥成片台.exe directly.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -46,8 +27,6 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkSources } from './check-media-sources.mjs';
-import { checkEditorSources } from '../../../scripts/check-editor-sources.mjs';
 import { copyPackageInputs, verifyDesktopNotices, writeDesktopNotices } from './desktop-notices.mjs';
 import { prepareMediaNotices, verifyBrowserRelease, verifyFfmpegRelease, verifyMediaNotices } from './media-notices.mjs';
 import { modelWeights } from '../../../scripts/model-weights.mjs';
@@ -77,6 +56,13 @@ if (linux && arch !== 'x64') throw new Error(`Linux release builds only support 
 const askedTargets = process.argv.filter((a) => a.startsWith('--target=')).flatMap((a) => a.slice('--target='.length).split(',')).filter(Boolean);
 const supportedLinuxTargets = ['deb', 'AppImage'];
 const linuxTargets = askedTargets.length ? askedTargets : supportedLinuxTargets;
+/* Windows: the folder version by default (`dir`: unzip once, run 心哥成片台.exe inside, data/ beside it);
+   `--target=nsis` still makes the installer, `--target=dir,nsis` both */
+const supportedWinTargets = ['dir', 'nsis'];
+const winTargets = askedTargets.length ? askedTargets : ['dir'];
+if (win && winTargets.some((target) => !supportedWinTargets.includes(target))) {
+  throw new Error('Windows release builds only support --target=' + supportedWinTargets.join(',') + ' (got ' + winTargets.join(',') + ').');
+}
 const work = join(desktop, '.release', mac ? arch : `${targetPlatform}-${arch}`);
 const stage = join(work, 'app');
 const out = join(work, 'out');
@@ -90,21 +76,15 @@ if (mac && unsigned && !process.argv.includes('--unsigned')) {
 
 /* this build's product: its update feed (see the header) */
 const official = process.argv.includes('--official');
+if (official) throw new Error('--official builds the upstream OpenFilm release with its update feed; 心哥成片台 is built without it (no upstream update source, no Release/tag from this script).');
 /* --preview: "OpenFilm Preview", to try a build in apart from an installed OpenFilm: its own name and bundle, data
    folder, Studio home, port and projects (src/flavor.mjs `preview`, from the package's `openfilmFlavor`); no updates */
 const preview = process.argv.includes('--preview');
 if (preview && official) throw new Error('--preview is never the official build');
-if (official && askedTargets.some(target => !linux || !supportedLinuxTargets.includes(target))) {
-  throw new Error('--official only accepts --target on Linux for verified installers: ' + supportedLinuxTargets.join(', '));
-}
-// Keep the release command self-contained, including when run from a different workflow.
-if (official) {
-  await checkEditorSources();
-  console.log(await checkSources());
-}
-const NAME = preview ? 'OpenFilm Preview' : 'OpenFilm';
-const executableName = preview ? 'openfilm-preview' : 'openfilm';
-const productFile = join(protocol, official ? 'product.official.json' : 'product.json');
+const NAME = preview ? '心哥成片台 Preview' : '心哥成片台';
+const executableName = preview ? 'xingefilm-preview' : 'xingefilm';
+/* product.json only: its update feed is empty, so a 心哥成片台 build never looks for updates (never the upstream feed) */
+const productFile = join(protocol, 'product.json');
 const product = JSON.parse(readFileSync(productFile, 'utf8'));
 const updates = typeof product.desktop?.updates === 'string' ? product.desktop.updates.trim().replace(/\/+$/, '') : '';
 /** Where the packaged app looks for updates (the release's files are uploaded there), or null: it never looks. */
@@ -134,7 +114,7 @@ run(process.execPath, [vite, 'build', '--config', 'studio/ui/vite.config.ts', '-
 /* 2. the stage */
 cpSync(join(desktop, 'src'), join(stage, 'src'), { recursive: true, filter: (from) => !from.endsWith('.test.mjs') });
 if (linux) cpSync(join(desktop, 'build/icon.png'), join(stage, 'build/icon.png'));
-/* the mark OpenFilm shows in the notification area (main.mjs showTray): Windows' own icon of OpenFilm.exe, as Electron
+/* the mark 心哥成片台 shows in the notification area (main.mjs showTray): Windows' own icon of 心哥成片台.exe, as Electron
    asks the shell for it, is the plain program icon every .exe without one gets, not the one resedit wrote */
 if (win) cpSync(join(desktop, 'build/icon.ico'), join(stage, 'build/icon.ico'));
 const pack = (dir) => packageManager('npm', ['pack', '--ignore-scripts', '--pack-destination', work, '--silent'], { cwd: dir, encoding: 'utf8' }).trim().split('\n').pop();
@@ -155,14 +135,14 @@ const dependencies = { ...pkg.dependencies, openfilm: `file:../${packed}` };
 /* npm takes the versions pnpm's lockfile has (locked-versions.mjs): what the tests ran with, not the latest */
 const lockedTree = JSON.parse(packageManager('pnpm', ['list', '--prod', '--depth', 'Infinity', '--json'], { cwd: desktop, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }))[0];
 writeFileSync(join(stage, 'package.json'), `${JSON.stringify({
-  name: 'openfilm-desktop',
+  name: 'xingefilm-desktop',
   productName: NAME,
   ...(linux ? { desktopName: `${executableName}.desktop` } : {}),
   ...(preview ? { openfilmFlavor: 'preview' } : {}),
   version: pkg.version,
   description: pkg.description,
-  homepage: 'https://openfilm.dev',
-  author: 'OpenFilm',
+  homepage: 'https://xingeapi.traesite.cn',
+  author: '心哥AI工作室',
   license: pkg.license,
   private: true,
   type: 'module',
@@ -211,7 +191,7 @@ for (const directory of [stage, runtime]) {
 }
 const linuxIcons = linux ? extractLinuxIcons(join(desktop, 'build/icon.icns'), join(work, 'icons')) : null;
 const builder = require('electron-builder');
-const appId = preview ? 'dev.openfilm.desktop.preview' : 'dev.openfilm.desktop';
+const appId = preview ? 'cn.xinge.film.preview' : 'cn.xinge.film';
 const electronVersion = require('electron/package.json').version;
 const env = unsigned || !mac ? { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } : { APPLE_KEYCHAIN_PROFILE: NOTARY_PROFILE, APPLE_TEAM_ID: TEAM_ID };
 Object.assign(process.env, env);
@@ -225,7 +205,7 @@ let packedResources;
 await builder.build({
   projectDir: stage,
   publish: 'never',
-  ...(win ? { win: ['nsis'] } : linux ? { linux: linuxTargets } : { mac: ['dmg', 'zip'] }),
+  ...(win ? { win: winTargets } : linux ? { linux: linuxTargets } : { mac: ['dmg', 'zip'] }),
   [arch]: true,
   config: {
     afterExtract: ({ appOutDir }) => {
@@ -269,8 +249,8 @@ await builder.build({
     linux: {
       icon: linuxIcons ?? join(desktop, 'build/icon.png'),
       category: 'AudioVideo',
-      maintainer: 'OpenFilm <support@openfilm.dev>',
-      vendor: 'OpenFilm',
+      maintainer: '心哥AI工作室 <https://xingeapi.traesite.cn>',
+      vendor: '心哥AI工作室',
       synopsis: pkg.description,
       syncDesktopName: true,
     },
@@ -320,15 +300,14 @@ await builder.build({
       artifactName: `${NAME.replace(' ', '-')}-Setup-\${arch}.\${ext}`,
     },
     appId,
-    /* openfilm:// links: a page of openfilm.dev opens the app on what it names (src/deep-links.mjs); OpenFilm Preview
-       its own scheme, so an installed preview never takes openfilm.dev's links (schemeOf). xingefilm:// links:
-       心哥导演台 asks 心哥成片台 to open a project it exported for finishing (bridgeSchemeOf), preview its own */
+    /* xingefilm:// links: 心哥导演台 asks 心哥成片台 to open a project it exported for finishing
+       (bridgeSchemeOf), preview its own; openfilm:// is never registered (the original's scheme) */
     protocols: [
-      { name: NAME, schemes: [preview ? 'openfilm-preview' : 'openfilm'] },
-      { name: preview ? '心哥成片台 Preview' : '心哥成片台', schemes: [preview ? 'xingefilm-preview' : 'xingefilm'] },
+      /* xingefilm:// only: openfilm:// stays the installed original OpenFilm's */
+      { name: NAME, schemes: [preview ? 'xingefilm-preview' : 'xingefilm'] },
     ],
     productName: NAME,
-    copyright: 'Copyright © 2026 OpenFilm',
+    copyright: 'Copyright © 2026 心哥AI工作室. Based on OpenFilm, Copyright © 2026 OpenFilm (MIT; see LICENSE).',
     electronVersion,
     asar: true,
     /* what the app's own Node runs (2b): the CLI the agents run, the agents' adapters, OpenFilm's own agent, what Studio
@@ -387,8 +366,13 @@ if (win) {
   if (counted !== recorded) throw new Error(`${windowsApp} has ${counted} files where its ${PACKAGE_RECORD} says ${recorded}: the installer would refuse it`);
   /* and every file of the package in the installer is one the installer's 7-Zip plugin unpacks: one it cannot, it
      leaves out, and the count above then stops every installation */
+  if (winTargets.includes('dir')) {
+    const exe = join(windowsApp, `${NAME}.exe`);
+    if (!existsSync(exe)) throw new Error(`the folder version has no ${NAME}.exe at its root (${exe})`);
+    console.log(`folder version: ${windowsApp} (run ${NAME}.exe inside; data/ is created beside it)`);
+  }
   const setup = join(out, `${NAME.replace(' ', '-')}-Setup-${arch}.exe`);
-  const undecodable = undecodableFiles(await installerPackageListing(setup));
+  const undecodable = winTargets.includes('nsis') ? undecodableFiles(await installerPackageListing(setup)) : [];
   if (undecodable.length) {
     throw new Error(`The installer's 7-Zip plugin (Nsis7z 19.00) cannot unpack these files of ${basename(setup)}:\n${undecodable.map((f) => `  ${f.path} (${f.method})`).join('\n')}`);
   }
@@ -506,7 +490,7 @@ async function installerPackageListing(setup) {
   }
 }
 
-/** OpenFilm.exe's icon and version, as rcedit would write them. */
+/** 心哥成片台.exe's icon and version, as rcedit would write them. */
 async function windowsResources(context) {
   const ResEdit = await import('resedit');
   const PE = await import('pe-library');
@@ -520,8 +504,8 @@ async function windowsResources(context) {
   info.setFileVersion(major, minor, patch, 0, 1033);
   info.setProductVersion(major, minor, patch, 0, 1033);
   info.setStringValues({ lang: 1033, codepage: 1200 }, {
-    ProductName: 'OpenFilm', FileDescription: 'OpenFilm', CompanyName: 'OpenFilm', OriginalFilename: 'OpenFilm.exe',
-    InternalName: 'OpenFilm', LegalCopyright: 'Copyright © 2026 OpenFilm', FileVersion: pkg.version, ProductVersion: pkg.version,
+    ProductName: NAME, FileDescription: NAME, CompanyName: '心哥AI工作室', OriginalFilename: `${NAME}.exe`,
+    InternalName: NAME, LegalCopyright: 'Copyright © 2026 心哥AI工作室; based on OpenFilm (MIT)', FileVersion: pkg.version, ProductVersion: pkg.version,
   });
   info.outputToResourceEntries(res.entries);
   res.outputResource(exe);

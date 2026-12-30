@@ -1,12 +1,8 @@
 /**
- * `openfilm://` links: a page on openfilm.dev (its community's "Open in OpenFilm") opens the app on what it names.
- * Only what is known is taken, strictly: `openfilm://community/<owner>/<name>` (a film, a workbench, a skill, a
- * connector of the community, by its maker and name: the Community opens a skill's page by that uid, else the film's,
- * library/PluginsPane); anything else is let go, since any web page can send any link.
- *
- * A link comes as the app opens (Windows: in its arguments; macOS: `open-url` before it is ready) or while it runs
- * (Windows: a second instance's arguments; macOS: `open-url`). It waits until the window's page takes it (`take`), and
- * one that comes while the page is up is sent to it (`desktop:open-link`).
+ * 心哥成片台 takes no `openfilm://` links: that scheme is the original OpenFilm's, and this independent app must
+ * never take it from an installed original (nor be opened by openfilm.dev pages). `PROTOCOL`/`parseLink` remain
+ * only so main.mjs can give the scheme back if an earlier build took it, and so the strict parser stays tested.
+ * The one scheme this app registers is `xingefilm://` (below), for 心哥导演台's bridge.
  */
 
 export const PROTOCOL = 'openfilm';
@@ -20,16 +16,11 @@ export const PROTOCOL = 'openfilm';
 export const BRIDGE_PROTOCOL = 'xingefilm';
 
 /**
- * The scheme an app of this repository takes (flavor.mjs): `openfilm` for the installed OpenFilm alone, so openfilm.dev's
- * links always open it; every other its own, from its bundle id, so running one never takes those links from it:
- * OpenFilm Dev `openfilm-dev`, a lane's `openfilm-dev-<lane>`, OpenFilm Preview `openfilm-preview`. The bench takes none.
- * @param {string} flavor @param {string} bundleId @returns {string | null}
+ * The original OpenFilm's scheme: no flavour of 心哥成片台 ever takes it (see the header).
+ * @param {string} _flavor @param {string} _bundleId @returns {string | null}
  */
-export function schemeOf(flavor, bundleId) {
-  if (flavor === 'release') return PROTOCOL;
-  if (flavor === 'bench') return null;
-  const rest = bundleId.startsWith('dev.openfilm.desktop.') ? bundleId.slice('dev.openfilm.desktop.'.length) : '';
-  return /^[a-z][a-z0-9.-]*$/.test(rest) ? `${PROTOCOL}-${rest.replace(/\./g, '-')}` : null;
+export function schemeOf(_flavor, _bundleId) {
+  return null;
 }
 
 /**
@@ -41,7 +32,7 @@ export function schemeOf(flavor, bundleId) {
 export function bridgeSchemeOf(flavor, bundleId) {
   if (flavor === 'release') return BRIDGE_PROTOCOL;
   if (flavor === 'bench') return null;
-  const rest = bundleId.startsWith('dev.openfilm.desktop.') ? bundleId.slice('dev.openfilm.desktop.'.length) : '';
+  const rest = bundleId.startsWith('cn.xinge.film.') ? bundleId.slice('cn.xinge.film.'.length) : '';
   return /^[a-z][a-z0-9.-]*$/.test(rest) ? `${BRIDGE_PROTOCOL}-${rest.replace(/\./g, '-')}` : null;
 }
 
