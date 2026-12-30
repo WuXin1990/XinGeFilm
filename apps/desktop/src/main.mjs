@@ -10,14 +10,12 @@
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
 import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, sharedTexture, shell, webFrameMain } from 'electron';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemsFile, recordProblem } from 'openfilm/problems';
-import { engineFeatures, engineSwitches } from 'openfilm/engine';
+import { configureEngine } from './engine.mjs';
 import { libraryDefault } from 'openfilm/kernel/locations';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
@@ -72,8 +70,7 @@ import { turnNotice } from './turn-notices.mjs';
 import { EXPORT_COMPLETED } from './i18n/turn-notices.mjs';
 import { exportDockProgress, keepAwake } from './keep-awake.mjs';
 import { studioRestarts } from './studio-restart.mjs';
-import { PROTOCOL, bridgeSchemeOf, createLinks, linkFromArgv, parseBridgeLink, schemeOf } from './deep-links.mjs';
-import { RETURN_FILM_WORDS, buildReturnLink, buildReturnRequest, isReturnFilmPath, pickLatestReturnFilm } from './return-film.mjs';
+import { PROTOCOL, createLinks, linkFromArgv, schemeOf } from './deep-links.mjs';
 import { createBrowser } from './browser.mjs';
 import { actOnChatFile, previewScheme } from './chat-file.mjs';
 import { browserUpdates } from './browser-updates.mjs';
@@ -98,14 +95,7 @@ let titlebarZoom = 1;
 /** Let Studio paint the title bar and its bottom edge under the Windows buttons. Match the other icons (--text-muted). */
 const overlayColours = (t) => ({ color: '#00000000', symbolColor: t === 'dark' ? '#a3a3a3' : '#525252', height: windowsButtonsHeight(titlebarZoom) });
 
-/* The engine's switches, the same as exports draw with (the `openfilm` package's src/engine.mjs, used by host.mjs
-   launch): HTML-in-Canvas, pages rastered on the GPU, and on a Mac Skia Graphite with a 2D canvas flushed in small
-   batches. Chromium keeps only the last `--enable-features`, so the engine's join any given before. */
-for (const [name, value] of engineSwitches()) app.commandLine.appendSwitch(name, value);
-if (engineFeatures().length) {
-  const features = app.commandLine.getSwitchValue('enable-features');
-  app.commandLine.appendSwitch('enable-features', [features, ...engineFeatures()].filter(Boolean).join(','));
-}
+configureEngine(app.commandLine);
 /* The preview is drawn, and its videos decoded, by the graphics chip: on a computer with two (a laptop's own beside a
    stronger one) the stronger one, as an editor asks of it, where Chromium by itself takes the one that saves power. A
    chip Chromium knows to be faulty is still left out (its blocklist stays). */
@@ -123,16 +113,10 @@ app.commandLine.appendSwitch('ignore-connections-limit', '127.0.0.1');
 app.setName(PRODUCT_NAME);
 /* Windows shows a notification only for the app ID the Start menu shortcut carries: the installer's appId (release.mjs) */
 if (windows) app.setAppUserModelId(IDENTITY.bundleId);
-/* Independent identity (flavor.mjs): on Windows the folder version keeps userData, Studio home, the project
-   library, Saved, Skills and exports in data/ beside 心哥成片台.exe. Inherited OPENFILM_* variables are never
-   consulted for these paths, so an installed original OpenFilm cannot hijack this app's data (or vice versa). */
 app.setPath('userData', IDENTITY.userData ?? join(app.getPath('appData'), PRODUCT_NAME));
 const DATA = app.getPath('userData');
 const LOGS = join(DATA, 'logs');
-const STUDIO_HOME = IDENTITY.studioHome;
-for (const dir of [DATA, STUDIO_HOME, IDENTITY.library, IDENTITY.saved, IDENTITY.skills, IDENTITY.exports]) {
-  if (dir) mkdirSync(dir, { recursive: true });
-}
+const STUDIO_HOME = IDENTITY.studioHome ?? process.env.OPENFILM_HOME ?? join(app.getPath('home'), '.openfilm');
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
 mkdirSync(LOGS, { recursive: true });
 /* written a moment later, with what is said after it (log-file.mjs, #680); whatever waits goes as the app exits */
@@ -157,9 +141,12 @@ const studioProblem = (step, what, code) => {
   recordProblem({ area: 'studio', step, what, code, version: app.getVersion() }, { file: STUDIO_PROBLEMS });
 };
 
-/* `openfilm://` is the original OpenFilm's scheme: 心哥成片台 never registers for it (schemeOf is always null)
-   and gives it back if an earlier build took it, so openfilm.dev links keep opening the installed original.
-   The only scheme registered here is `xingefilm://`, for 心哥导演台's bridge (below). */
+/* `openfilm://` links (deep-links.mjs): a page of openfilm.dev opens the app on what it names. The installed OpenFilm
+   registers as the app that opens them; every other app of this repository its own scheme (schemeOf: OpenFilm Dev
+   `openfilm-dev://`, in development this Electron with this app's folder), and gives `openfilm://` back when it had
+   taken it (before 2026-12-03 OpenFilm Dev took it as it started, and openfilm.dev's Open in OpenFilm opened Dev).
+   macOS sends one as `open-url`, even before the app is ready; Windows in the arguments, of this instance or of a
+   second one */
 const SCHEME = schemeOf(FLAVOR, IDENTITY.bundleId);
 const links = createLinks({
   send: (link) => {
@@ -176,25 +163,7 @@ const links = createLinks({
 const devArgs = process.defaultApp && process.argv[1] ? [process.execPath, [resolve(process.argv[1])]] : [];
 if (SCHEME) app.setAsDefaultProtocolClient(SCHEME, ...devArgs);
 if (SCHEME !== PROTOCOL && app.isDefaultProtocolClient(PROTOCOL, ...devArgs)) app.removeAsDefaultProtocolClient(PROTOCOL, ...devArgs);
-/* `xingefilm://open?project=…&token=…` links (deep-links.mjs): 心哥导演台 asks this app to open a project it
-   exported for finishing. The link alone proves nothing — any web page can send one — so a project is opened
-   only when its own exchange/open-request.json carries the same token, fresh (openBridgeProject below). A link
-   that comes before Studio is up waits in the queue; runStudio drains it once Studio and the tabs are ready */
-const BRIDGE_SCHEME = bridgeSchemeOf(FLAVOR, IDENTITY.bundleId);
-if (BRIDGE_SCHEME) app.setAsDefaultProtocolClient(BRIDGE_SCHEME, ...devArgs);
-/** @type {import('./deep-links.mjs').BridgeLink[]} */
-const bridgeQueue = [];
-let bridgeReady = false;
-/** A bridge link came (its address): queued, and drained at once when Studio is up. True when it was one. */
-function cameBridge(url) {
-  const link = parseBridgeLink(url, BRIDGE_SCHEME);
-  if (!link) return false;
-  bridgeQueue.push(link);
-  if (bridgeReady) void drainBridgeQueue();
-  return true;
-}
-app.on('open-url', (event, url) => { event.preventDefault(); if (!cameBridge(url)) links.came(url); });
-cameBridge(linkFromArgv(process.argv, BRIDGE_SCHEME));
+app.on('open-url', (event, url) => { event.preventDefault(); links.came(url); });
 links.came(linkFromArgv(process.argv, SCHEME));
 
 if (!app.requestSingleInstanceLock()) {
@@ -206,7 +175,7 @@ if (!app.requestSingleInstanceLock()) {
   appLog.flush();
   app.exit(0);
 } else {
-  app.on('second-instance', (_event, argv) => { focusWindow(); cameBridge(linkFromArgv(argv, BRIDGE_SCHEME)); links.came(linkFromArgv(argv, SCHEME)); });
+  app.on('second-instance', (_event, argv) => { focusWindow(); links.came(linkFromArgv(argv, SCHEME)); });
   app.whenReady().then(start).catch((error) => {
     console.error(error);
     appLog.flush();
@@ -360,6 +329,8 @@ function markQuitting() {
 let cancelWindowClose = () => {};
 /** @type {ReturnType<typeof registerLocalAgentIpc> | null} */
 let localAgents = null;
+/** @type {((id: string) => void) | undefined} */
+let disableConnector;
 /** @type {ReturnType<typeof createRoster> | null} */
 let roster = null;
 let agentCatalogs = null;
@@ -1086,154 +1057,6 @@ async function openProjectFolder() {
   }
 }
 
-/** The words the return-film dialogs speak, in the page's language (Chinese and English; others English). */
-const returnWords = () => (appLanguage(state.language, app.getPreferredSystemLanguages()) === 'zh-CN'
-  ? { none: '还没有找到渲染好的成片。', noneDetail: '先在成片台渲染导出 MP4，再回传到导演台。', failed: '回传成片失败。', done: '已回传成片到导演台。', pick: '选择要回传的成片' }
-  : { none: 'No rendered film found yet.', noneDetail: 'Render and export an MP4 in XinGe Film Studio first, then return it to XinGe Director.', failed: 'Returning the film failed.', done: 'Film returned to XinGe Director.', pick: 'Choose the rendered film to return' });
-
-/** The folder of the project in front (the active tab's, by Studio's list), or null when none is open. */
-async function currentProjectFolder() {
-  const tab = tabs?.get(tabs.activeId() ?? '');
-  if (!tab || !studio) return null;
-  const { projects } = await studioApi(ALL_PROJECTS).catch(() => ({ projects: [] }));
-  return projects.find((project) => project.id === tab.projectId)?.path ?? null;
-}
-
-/** Rendered-film candidates in a project: its root and exports/ (one level in), never assets/. */
-async function returnFilmCandidates(folder) {
-  const entries = [];
-  const scan = async (dir, prefix) => {
-    let names;
-    try { names = await readdir(dir, { withFileTypes: true }); } catch { return; }
-    for (const entry of names) {
-      if (!entry.isFile()) continue;
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (!isReturnFilmPath(rel)) continue;
-      const info = await stat(join(dir, entry.name)).catch(() => null);
-      if (info?.isFile()) entries.push({ rel, mtimeMs: info.mtimeMs, size: info.size });
-    }
-  };
-  await scan(folder, '');
-  await scan(join(folder, 'exports'), 'exports');
-  return entries;
-}
-
-/** A file's SHA-256, read as a stream so a long film is never held whole in memory. */
-function sha256OfFile(path) {
-  return new Promise((resolveHash, reject) => {
-    const hash = createHash('sha256');
-    createReadStream(path).on('data', (chunk) => hash.update(chunk)).on('error', reject)
-      .on('end', () => resolveHash(hash.digest('hex')));
-  });
-}
-
-/**
- * File › Return Film to XinGe Director: the newest rendered film of the project in front goes back to
- * 心哥导演台. The one-time request (exchange/return-request.json: token, the film's project-relative
- * path, its SHA-256 and size, the title) is what 心哥导演台 checks before taking the film; the
- * xingedirector:// link only wakes it. With no project in front, the person picks the film and its
- * project is the nearest folder above it holding xinge-project.json or film.html.
- */
-async function returnFilmToDirector() {
-  const words = returnWords();
-  try {
-    let folder = await currentProjectFolder();
-    let film = folder ? pickLatestReturnFilm(await returnFilmCandidates(folder)) : null;
-    if (folder && !film) {
-      void dialog.showMessageBox(win, { type: 'info', message: words.none, detail: words.noneDetail });
-      return;
-    }
-    if (!folder) {
-      const { canceled, filePaths } = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : null, {
-        title: words.pick, properties: ['openFile'],
-        filters: [{ name: 'MP4 / MOV / WebM', extensions: ['mp4', 'mov', 'webm'] }],
-      });
-      if (canceled || !filePaths[0]) return;
-      const picked = resolve(filePaths[0]);
-      let dir = dirname(picked);
-      for (let up = 0; up < 6 && !folder; up++) {
-        if (existsSync(join(dir, 'xinge-project.json')) || existsSync(join(dir, 'film.html'))) folder = dir;
-        else if (dirname(dir) === dir) break;
-        else dir = dirname(dir);
-      }
-      if (!folder) throw new Error(words.noneDetail);
-      const rel = relative(folder, picked).split(sep).join('/');
-      if (!isReturnFilmPath(rel)) throw new Error(words.noneDetail);
-      const info = await stat(picked);
-      film = { rel, mtimeMs: info.mtimeMs, size: info.size };
-    }
-    const filePath = join(folder, ...film.rel.split('/'));
-    const info = await stat(filePath);
-    let title = basename(folder);
-    try {
-      const manifest = JSON.parse(await readFile(join(folder, 'xinge-project.json'), 'utf8'));
-      if (typeof manifest?.title === 'string' && manifest.title) title = manifest.title;
-    } catch { /* a project without the bridge manifest keeps its folder's name */ }
-    const token = randomUUID();
-    const request = buildReturnRequest({
-      token, createdAt: new Date().toISOString(), file: film.rel,
-      sha256: await sha256OfFile(filePath), byteSize: info.size, title,
-    });
-    await mkdir(join(folder, 'exchange'), { recursive: true });
-    await writeFile(join(folder, 'exchange', 'return-request.json'), `${JSON.stringify(request, null, 2)}\n`, 'utf8');
-    await shell.openExternal(buildReturnLink(folder, token));
-    log(`${new Date().toISOString()} film returned to 心哥导演台: ${filePath}\n`);
-    void dialog.showMessageBox(win, { type: 'info', message: words.done, detail: film.rel });
-  } catch (error) {
-    void dialog.showMessageBox(win, { type: 'warning', message: words.failed, detail: error.message });
-  }
-}
-
-/**
- * A `xingefilm://open` link from 心哥导演台: open its project, but only on proof the person just asked for it
- * there — the project's exchange/open-request.json (written by 心哥导演台 beside the export) must carry the
- * link's token, be at most 30 minutes old, and the folder must be a bridge project (film.html and a
- * xinge-project.json whose format is xinge-bridge). Anything else is let go quietly, said in the log only:
- * any web page can send such a link, so it must never pop anything up or open a folder by itself. A request
- * that opened its project is consumed (renamed .opened), so the same link cannot open it twice.
- * @param {import('./deep-links.mjs').BridgeLink} link
- */
-async function openBridgeProject(link) {
-  const refuse = (why) => {
-    log(`${new Date().toISOString()} bridge link refused (${why}): ${link.project}\n`);
-    void dialog.showMessageBox({
-      type: 'warning', title: PRODUCT_NAME,
-      message: '导演台送来的工程未能打开',
-      detail: `原因：${why}\n工程：${link.project}\n请回到心哥导演台重新点“送到成片台精修”，再试一次。`,
-    }).catch(() => {});
-  };
-  const requestPath = join(link.project, 'exchange', 'open-request.json');
-  let request;
-  try { request = JSON.parse(await readFile(requestPath, 'utf8')); } catch { return refuse('no readable open request'); }
-  if (request?.format !== 'xinge-bridge-open' || request?.version !== 1 || request?.source !== '心哥导演台') return refuse('not a bridge open request');
-  if (typeof request.token !== 'string' || request.token.toLowerCase() !== link.token) return refuse('token mismatch');
-  const age = Date.now() - Date.parse(request.createdAt);
-  if (!Number.isFinite(age) || age < -5 * 60_000 || age > 30 * 60_000) return refuse('open request not fresh');
-  try {
-    if (!(await stat(join(link.project, 'film.html'))).isFile()) return refuse('no film.html');
-    const manifest = JSON.parse(await readFile(join(link.project, 'xinge-project.json'), 'utf8'));
-    if (manifest?.format !== 'xinge-bridge') return refuse('not a bridge project');
-  } catch { return refuse('not a bridge project'); }
-  try {
-    await studioApi('/api/open', 'POST', { path: link.project, fallback: 0 });
-  } catch (error) {
-    return refuse(`Studio would not open it: ${error.message}`);
-  }
-  focusWindow();
-  log(`${new Date().toISOString()} bridge link opened: ${link.project}\n`);
-  /* consumed: the same link sent again finds no fresh request and is refused */
-  await unlink(`${requestPath}.opened`).catch(() => {});
-  await rename(requestPath, `${requestPath}.opened`).catch(() => unlink(requestPath).catch(() => {}));
-}
-
-/** The bridge links that came, one at a time, once Studio is up (runStudio). */
-async function drainBridgeQueue() {
-  while (bridgeQueue.length && studio && !quitting) {
-    const link = bridgeQueue.shift();
-    await openBridgeProject(link).catch((error) => log(`${new Date().toISOString()} bridge link failed: ${error.message}\n`));
-  }
-}
-
 /* the person's yes to a connector on this computer (connectors.mjs confirmLocal): what its entry says the agent may
    do in the app, else what OpenFilm runs */
 const CONNECTOR_LOCAL = {
@@ -1391,7 +1214,7 @@ const awake = keepAwake(powerSaveBlocker, (on) => log(`${new Date().toISOString(
 /** Tell Studio which folders the chat's agents are working in now. */
 function tellWorking(/** @type {string[]} */ folders) {
   awake.set(folders.length > 0);
-  if (studio?.child.pid != null) studio.child.postMessage({ type: 'working', folders });
+  if (studio?.child.pid != null) studio.child.postMessage({ type: 'working', folders, sessions: localAgents?.studioSessions() ?? [] });
   void tellTabsWorking({ working: folders });
 }
 
@@ -1431,6 +1254,7 @@ async function runStudio(env, ffmpegSetup, ownFfmpeg) {
   const next = await startWindowStudio({
     secrets, ffmpegSetup,
     onAsk: answerStudio,
+    onConnectorDisabled: id => disableConnector?.(id),
     onAccountRemoved: id => openfilmAgent?.dropCredential(id),
     onAccountChanged: () => {
       accountPages?.reset();
@@ -1483,26 +1307,20 @@ async function runStudio(env, ffmpegSetup, ownFfmpeg) {
   /* a Studio started again hears where the agents are working */
   tellWorking(localAgents?.working() ?? []);
   /* the first time, the tabs (and the editors left in windows of their own); a Studio started again: each page stays where it was */
-  if (!tabs) { await openTabs(); restoreBenches(); }
-  else {
-    for (const b of benchPages.values()) {
-      const page = b.view.webContents;
-      if (page.isDestroyed()) continue;
-      const at = page.getURL();
-      recoveries.get(b.view).studioMoved(pageAddress(null, at.startsWith('http') ? new URL(at).pathname : `/projects/${encodeURIComponent(b.projectId)}`));
-    }
-    for (const [id, v] of views) {
-      const page = v.webContents;
-      if (page.isDestroyed()) continue;
-      const at = page.getURL();
-      /* A tab may close or navigate during recovery. Each remaining tab still gets the new Studio address. */
-      recoveries.get(v).studioMoved(pageAddress(tabs.get(id), at.startsWith('http') ? new URL(at).pathname : null));
-    }
+  if (!tabs) { await openTabs(); restoreBenches(); return; }
+  for (const b of benchPages.values()) {
+    const page = b.view.webContents;
+    if (page.isDestroyed()) continue;
+    const at = page.getURL();
+    recoveries.get(b.view).studioMoved(pageAddress(null, at.startsWith('http') ? new URL(at).pathname : `/projects/${encodeURIComponent(b.projectId)}`));
   }
-  /* Studio and the tabs are up: a 心哥导演台 bridge link that opened the app (or came while Studio started)
-     opens its project now, and later ones as they come */
-  bridgeReady = true;
-  void drainBridgeQueue();
+  for (const [id, v] of views) {
+    const page = v.webContents;
+    if (page.isDestroyed()) continue;
+    const at = page.getURL();
+    /* A tab may close or navigate during recovery. Each remaining tab still gets the new Studio address. */
+    recoveries.get(v).studioMoved(pageAddress(tabs.get(id), at.startsWith('http') ? new URL(at).pathname : null));
+  }
 }
 
 /** The desktop owns Studio. Its quit-when-idle endpoint reports work without shutting it down. */
@@ -1558,22 +1376,24 @@ async function start() {
          Windows the installer removes the program's own files only (build/installer.nsh): any folder will do */
       ...(app.isPackaged && mac ? { OPENFILM_INSTALL_DIR: dirname(dirname(process.resourcesPath)) } : {}),
       /* the program of an export's unseen windows, where this is run from source (scripts/start.mjs) */
-      /* from source only: a packaged 心哥成片台 never inherits the original's pages/service/catalog addresses */
-      ...(!app.isPackaged && process.env.OPENFILM_PAGES ? { OPENFILM_PAGES: process.env.OPENFILM_PAGES } : {}),
-      OPENFILM_ACCOUNT_DEVICE: PRODUCT_NAME,
-      /* this app's own library, prefs home, Saved, Skills and exports (flavor.mjs): named explicitly, so no
-         inherited OPENFILM_* variable can point Studio at the original OpenFilm's folders */
-      OPENFILM_LIBRARY: IDENTITY.library,
-      OPENFILM_SHARED_HOME: IDENTITY.sharedHome,
-      OPENFILM_SAVED: IDENTITY.saved,
-      OPENFILM_SKILLS: IDENTITY.skills,
-      OPENFILM_EXPORTS: IDENTITY.exports,
-      /* local mode: the original OpenFilm account/community service is not this app's service
-         (providers/common.mjs serviceUrl); BYOK/local agents and plugins keep working */
-      XINGE_LOCAL_MODE: '1',
-      ...(!app.isPackaged && process.env.OPENFILM_EXAMPLES_INDEX ? { OPENFILM_EXAMPLES_INDEX: process.env.OPENFILM_EXAMPLES_INDEX } : {}),
-      ...(!app.isPackaged && process.env.OPENFILM_COMMUNITY_LIBRARY_URL ? { OPENFILM_COMMUNITY_LIBRARY_URL: process.env.OPENFILM_COMMUNITY_LIBRARY_URL } : {}),
-      ...(!app.isPackaged && process.env.OPENFILM_API_URL ? { OPENFILM_API_URL: process.env.OPENFILM_API_URL } : {}),
+      ...(process.env.OPENFILM_PAGES ? { OPENFILM_PAGES: process.env.OPENFILM_PAGES } : {}),
+      /* exports drawn on any graphics chip, for a computer to try until they have been timed (openfilm/kernel/compose) */
+      ...(process.env.OPENFILM_COMPOSE ? { OPENFILM_COMPOSE: process.env.OPENFILM_COMPOSE } : {}),
+      /* 0: exports and playback copies made without the program for NVIDIA chips (openfilm/kernel/seekable) */
+      ...(process.env.OPENFILM_CUDA_COMPOSITE ? { OPENFILM_CUDA_COMPOSITE: process.env.OPENFILM_CUDA_COMPOSITE } : {}),
+      ...(FLAVOR !== 'release' ? { OPENFILM_ACCOUNT_DEVICE: PRODUCT_NAME } : {}),
+      ...((IDENTITY.library ?? process.env.OPENFILM_LIBRARY) ? { OPENFILM_LIBRARY: IDENTITY.library ?? process.env.OPENFILM_LIBRARY } : {}),
+      /* a flavour with a home of its own still shares the person's library (src/locations.mjs) */
+      ...(IDENTITY.sharedHome ? { OPENFILM_SHARED_HOME: IDENTITY.sharedHome } : {}),
+      /* the app names Studio's home, which would put exports inside it (Studio's rule for a home kept apart): the
+         Desktop, where `openfilm` puts them, unless this is a flavour with a home of its own */
+      ...(IDENTITY.studioHome || process.env.OPENFILM_EXPORTS ? {} : { OPENFILM_EXPORTS: app.getPath('desktop') }),
+      /* another examples index (a file, to try one), passed through when run from source */
+      ...(process.env.OPENFILM_EXAMPLES_INDEX ? { OPENFILM_EXAMPLES_INDEX: process.env.OPENFILM_EXAMPLES_INDEX } : {}),
+      /* another Community library catalog (a local build or the preview channel, to try one), passed through when run from source */
+      ...(process.env.OPENFILM_COMMUNITY_LIBRARY_URL ? { OPENFILM_COMMUNITY_LIBRARY_URL: process.env.OPENFILM_COMMUNITY_LIBRARY_URL } : {}),
+      /* another OpenFilm service (a local one, to develop it), passed through when run from source */
+      ...(process.env.OPENFILM_API_URL ? { OPENFILM_API_URL: process.env.OPENFILM_API_URL } : {}),
       /* the Node the installed app brings, for the Node programs Studio starts: the app itself never runs as Node
          (node-runtime.mjs). From source none is named, and Electron runs as Node */
       ...(appNode.env.ELECTRON_RUN_AS_NODE ? {} : { OPENFILM_NODE: appNode.command }),
@@ -1598,10 +1418,9 @@ async function start() {
   try {
     env.OPENFILM_COMMAND = installOutsideCommand(STUDIO_HOME, { ffmpeg: ffmpegHere, env: {
       ...browsers,
-      /* this app's home and port, always: an agent's `openfilm` command must find 心哥成片台's Studio, never
-         an installed original's (its home ~/.openfilm, port 4747) */
-      OPENFILM_HOME: STUDIO_HOME, OPENFILM_STUDIO_PORT: String(IDENTITY.studioPort),
-      ...Object.fromEntries(['OPENFILM_INSTALL_DIR', 'OPENFILM_PAGES', 'OPENFILM_LIBRARY', 'OPENFILM_SHARED_HOME', 'OPENFILM_SAVED', 'OPENFILM_SKILLS', 'OPENFILM_EXPORTS', 'XINGE_LOCAL_MODE'].filter((name) => env[name]).map((name) => [name, env[name]])),
+      /* another home than a terminal's own (a flavour's): which, and the port its Studio is on */
+      ...(STUDIO_HOME === join(app.getPath('home'), '.openfilm') ? {} : { OPENFILM_HOME: STUDIO_HOME, OPENFILM_STUDIO_PORT: String(IDENTITY.studioPort) }),
+      ...Object.fromEntries(['OPENFILM_INSTALL_DIR', 'OPENFILM_PAGES', 'OPENFILM_LIBRARY', 'OPENFILM_SHARED_HOME', 'OPENFILM_API_URL'].filter((name) => env[name]).map((name) => [name, env[name]])),
     } });
   } catch (e) { appLog.write(`the openfilm command for agents outside could not be written: ${e.message}\n`); }
 
@@ -2188,7 +2007,7 @@ async function start() {
   /* which official skills are installed and which skills are off: the prefs.json every OpenFilm here shares (openfilm/skills usableSkills) */
   const prefsHome = env.OPENFILM_SHARED_HOME || env.OPENFILM_HOME;
   /* Same default as mySkillsDir(). Computing the folder needs no plugin manifests. */
-  const mySkills = IDENTITY.skills || join(dirname(env.OPENFILM_LIBRARY || libraryDefault()), 'Skills');
+  const mySkills = process.env.OPENFILM_SKILLS || join(dirname(env.OPENFILM_LIBRARY || libraryDefault()), 'Skills');
   /* every connector there is (openfilm/connectors: a plugin with an mcp.json, OpenFilm's, the Community's or the
      person's own), by its first remote server */
   /* Reading the catalogue loads every bundled plugin. Wait for a request from the page or an agent. */
@@ -2208,6 +2027,8 @@ async function start() {
       return connectorDefs.list;
     },
     onChange: () => { void connectors.states().then((states) => broadcast('desktop:connectors', states)); },
+    confirmTarget: async (request) => localAgents?.confirmTarget(request) ?? 'no',
+    onTargetsChanged: () => broadcast('desktop:local-agents:targets-changed', null),
     /* a connector on this computer: its program runs with what a terminal's would (the login shell's PATH: uv, Homebrew) */
     env: () => env,
     locateBlender: async (min) => {
@@ -2239,7 +2060,12 @@ async function start() {
       return response === 0;
     },
   });
+  disableConnector = id => { connectorDefs.at = 0; connectors.disable(id); };
   app.on('will-quit', () => { void connectors.close(); });
+  ipcMain.handle('desktop:local-agents:targets', (event) => fromPage(event) ? connectors.targets(event.sender) : []);
+  ipcMain.handle('desktop:local-agents:control', (event, opts) =>
+    fromPage(event) && typeof opts?.handle === 'string' && ['pause', 'resume', 'revoke'].includes(opts.action)
+      && connectors.controlTarget(event.sender, opts.handle, opts.action));
   /* the agents' way to their project's tabs (browser-door.mjs): while the Browser plugin is on, as its workbench is */
   const browserOn = async () => {
     try {
@@ -2284,6 +2110,7 @@ async function start() {
     BrowserWindow, nativeImage, stopTree, language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
   });
   localAgents = registerLocalAgentIpc(ipcMain, {
+    studioAddress: () => studio && { origin: studio.origin, pagesOrigin: studio.pagesOrigin },
     trusted: fromPage,
     openSignIn: (id) => openAgentSignIn(id, { doubaoSignIn }),
     log,
@@ -2315,16 +2142,13 @@ async function start() {
       ...(env.OPENFILM_API_URL ? { OPENFILM_API_URL: env.OPENFILM_API_URL } : {}),
       ...(env.OPENFILM_LIBRARY ? { OPENFILM_LIBRARY: env.OPENFILM_LIBRARY } : {}),
       ...(env.OPENFILM_SHARED_HOME ? { OPENFILM_SHARED_HOME: env.OPENFILM_SHARED_HOME } : {}),
-      OPENFILM_SAVED: IDENTITY.saved, OPENFILM_SKILLS: IDENTITY.skills, OPENFILM_EXPORTS: IDENTITY.exports,
-      OPENFILM_STUDIO_PORT: String(IDENTITY.studioPort), XINGE_LOCAL_MODE: '1',
     },
     harness: async (id) => roster?.harness(id) ?? null,
-    agentWaitMinutes: () => readPreferences(DATA).agentWaitMinutes,
     /* Developer mode: an agent whose own record lacks what its model got logs it here (agent-logs.mjs) */
     logDir: () => (readPreferences(DATA).developer ? join(DATA, 'agent-logs') : null),
     /* each session's skills: its maker's, OpenFilm's, and of the person's own those let in (agent-skills.mjs) */
-    skills: { dataDir: DATA, mine: mySkills, prefsHome, projectFiles, connectorsFor: async (servers, signal) => {
-      const doors = await connectors.forSession(servers, signal);
+    skills: { dataDir: DATA, mine: mySkills, prefsHome, projectFiles, connectorsFor: async (servers, signal, context) => {
+      const doors = await connectors.forSession(servers, signal, context);
       for (const door of doors) { try { agentDoors.add(new URL(door.url).origin); } catch { /* no address */ } }
       return doors;
     }, browserDoorFor },
@@ -2554,7 +2378,7 @@ async function start() {
     const language = appLanguage(state.language, app.getPreferredSystemLanguages());
     if (language === menuLanguage) return;
     menuLanguage = language;
-    const template = applicationMenuTemplate({
+    Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenuTemplate({
       language,
       productName: PRODUCT_NAME,
       packaged: app.isPackaged,
@@ -2583,18 +2407,7 @@ async function start() {
         beta: updates.channel() === 'beta',
         setBeta: (on) => updates.setChannel(on ? 'beta' : 'stable'),
       } : null,
-    });
-    /* 回传成片到导演台 sits in File under Open Project (its words in return-film.mjs) */
-    const fileMenu = template.find((item) => Array.isArray(item.submenu)
-      && item.submenu.some((sub) => sub && sub.accelerator === 'CmdOrCtrl+O'));
-    if (fileMenu) {
-      const at = fileMenu.submenu.findIndex((sub) => sub && sub.accelerator === 'CmdOrCtrl+O');
-      fileMenu.submenu.splice(at + 1, 0, {
-        label: RETURN_FILM_WORDS[language] ?? RETURN_FILM_WORDS.en,
-        click: () => void returnFilmToDirector(),
-      });
-    }
-    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+    })));
   }
   showMenu();
 
