@@ -1,0 +1,113 @@
+name: xinge-film-windows
+# 心哥成片台 independent Windows x64 folder version: unzip once, run 心哥成片台.exe inside,
+# data/ beside the exe. No installer, no Release, no tag, no upstream update feed.
+# Run by hand: Actions -> xinge-film-windows -> Run workflow (branch: main).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xinge-film-windows
+  cancel-in-progress: false
+jobs:
+  windows-x64-folder:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pnpm install --frozen-lockfile
+
+      - name: Identity, bridge, return and contact tests
+        shell: pwsh
+        run: |
+          node --test `
+            apps/desktop/src/flavor.test.mjs `
+            apps/desktop/src/deep-links.test.mjs `
+            apps/desktop/src/return-film.test.mjs `
+            apps/desktop/src/install-incomplete.test.mjs `
+            apps/desktop/src/xinge-contact.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Windows grade helper (same input the upstream desktop build uses)
+        shell: pwsh
+        run: |
+          python packages/openfilm/scripts/build-grade.py --sdk "$env:RUNNER_TEMP/openfilm-grade" --bootstrap
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dst = 'packages/openfilm/src/native-grade/openfilm-grade.exe'
+          if (-not (Test-Path $dst)) { throw "grade helper was not produced at $dst" }
+
+      - name: Build the folder version (electron-builder dir target)
+        shell: pwsh
+        run: |
+          pnpm --filter @openfilm/desktop release -- --platform=win --arch=x64 --target=dir --unsigned
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify folder contents (exe at root, no nested zip, no installer)
+        shell: pwsh
+        run: |
+          $app = 'apps/desktop/.release/win-x64/out/win-unpacked'
+          if (-not (Test-Path "$app/心哥成片台.exe")) { throw "心哥成片台.exe missing at folder root" }
+          if (Test-Path "$app/OpenFilm.exe") { throw "original OpenFilm.exe must not ship" }
+          if (-not (Test-Path "$app/resources/app.asar")) { throw "resources/app.asar missing" }
+          if (-not (Test-Path "$app/resources/runtime")) { throw "resources/runtime missing" }
+          $nested = Get-ChildItem $app -File | Where-Object { $_.Extension -in '.zip', '.7z' }
+          if ($nested) { throw "nested archive at folder root: $($nested.Name -join ', ')" }
+          $setup = Get-ChildItem 'apps/desktop/.release/win-x64/out' -File | Where-Object { $_.Name -like '*-Setup-*.exe' }
+          if ($setup) { throw "installer produced in a folder-version build: $($setup.Name -join ', ')" }
+          Get-ChildItem $app | Select-Object Name, Length | Format-Table -AutoSize
+          $size = (Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum
+          Write-Host "folder size bytes: $size"
+
+      - name: Startup smoke on a copy (data/ beside the exe, isolated from the original)
+        shell: pwsh
+        run: |
+          $src = 'apps/desktop/.release/win-x64/out/win-unpacked'
+          $dst = Join-Path $env:RUNNER_TEMP 'xingefilm-smoke'
+          Copy-Item $src $dst -Recurse
+          # inherited original-OpenFilm variables must not hijack this app's data
+          $env:OPENFILM_HOME = Join-Path $env:RUNNER_TEMP 'original-openfilm-home'
+          $env:OPENFILM_LIBRARY = Join-Path $env:RUNNER_TEMP 'original-openfilm-library'
+          $proc = Start-Process -FilePath (Join-Path $dst '心哥成片台.exe') -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(90)
+            $ready = $false
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) { break }
+              if ((Test-Path (Join-Path $dst 'data/library/Projects')) -and
+                  (Test-Path (Join-Path $dst 'data/studio-home')) -and
+                  (Test-Path (Join-Path $dst 'data/user-data'))) { $ready = $true; break }
+              Start-Sleep -Seconds 2
+            }
+            if ($proc.HasExited) { throw "心哥成片台.exe exited early with code $($proc.ExitCode)" }
+            if (-not $ready) { throw "data/ beside the exe was not created within 90s" }
+            foreach ($rel in 'data/library/Saved', 'data/library/Skills', 'data/exports') {
+              if (-not (Test-Path (Join-Path $dst $rel))) { throw "$rel missing beside the exe" }
+            }
+            if (Test-Path $env:OPENFILM_HOME) { throw "inherited OPENFILM_HOME was used: data leaked to the original's home" }
+            if (Test-Path $env:OPENFILM_LIBRARY) { throw "inherited OPENFILM_LIBRARY was used: projects leaked to the original's library" }
+            Write-Host "startup smoke ok: process alive, data/ beside exe, inherited OPENFILM_* ignored"
+          } finally {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            $log = Join-Path $dst 'data/user-data/logs/studio.log'
+            if (Test-Path $log) { Write-Host '--- studio.log (tail) ---'; Get-Content $log -Tail 40 }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 心哥成片台-windows-x64-folder
+          if-no-files-found: error
+          retention-days: 14
+          path: apps/desktop/.release/win-x64/out/win-unpacked/**
