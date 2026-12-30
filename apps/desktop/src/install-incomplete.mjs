@@ -45,16 +45,10 @@ export function installFolder(resources, platform = process.platform) {
 }
 
 /**
- * OpenFilm's installer for this computer, as the site's download buttons give it (cloud apps/site: the stable
- * release's). Windows has one for Intel and AMD chips, which Windows on Arm runs too.
- * @param {NodeJS.Platform} [platform] @param {string} [arch]
+ * Where a fresh 心哥成片台 is got when this copy is incomplete: 心哥's own repository (never the original
+ * OpenFilm's downloads). The folder version is re-extracted whole; there is no installer to fetch.
+ * @param {NodeJS.Platform} [_platform] @param {string} [_arch]
  */
-export function installerAddress(platform = process.platform, arch = process.arch) {
-  const downloads = 'https://openfilm.dev/download/desktop';
-  if (platform === 'win32') return `${downloads}/win/x64/OpenFilm-Setup-x64.exe`;
-  if (platform === 'darwin') {
-    const chip = arch === 'arm64' ? 'arm64' : 'x64';
-    return `${downloads}/mac/${chip}/OpenFilm-${chip}.dmg`;
-  }
-  return 'https://openfilm.dev';
+export function installerAddress(_platform = process.platform, _arch = process.arch) {
+  return 'https://github.com/WuXin1990/XinGeFilm';
 }

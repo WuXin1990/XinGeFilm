@@ -1,24 +1,32 @@
 import type { Language } from '@/i18n';
 
-/** Public destinations used by the app menu. */
-export const PRODUCT_LINKS = {
-  docs: 'https://openfilm.dev/docs/',
-  github: 'https://github.com/openfilm/openfilm',
-  feedback: 'https://github.com/openfilm/openfilm/issues/new/choose',
+/**
+ * 心哥成片台's own public destinations. No original OpenFilm account, community, download or update
+ * entry points anywhere in this app: contact is 心哥's, and the account/community service runs in
+ * local mode (see providers/common.mjs XINGE_LOCAL_MODE).
+ */
+export const XINGE_CONTACT = {
+  /** 抖音 account name (no homepage URL is published here: search the name in 抖音) */
+  douyin: '心哥｜一个人做AI漫剧',
+  api: 'https://xingeapi.traesite.cn',
+  github: 'https://github.com/WuXin1990',
+  repo: 'https://github.com/WuXin1990/XinGeFilm',
 } as const;
 
-export function discordChannel(language: Language) {
-  const href = language === 'zh-CN' ? 'https://discord.gg/dgk4MtNWFZ' : 'https://discord.gg/a462Rs88hF';
-  return { id: 'discord', href } as const;
+export const PRODUCT_LINKS = {
+  docs: XINGE_CONTACT.api,
+  github: XINGE_CONTACT.repo,
+  feedback: `${XINGE_CONTACT.repo}/issues/new/choose`,
+} as const;
+
+/** Kept for callers that showed the original community channel: now 心哥's repository. */
+export function discordChannel(_language: Language) {
+  return { id: 'discord', href: XINGE_CONTACT.repo } as const;
 }
 
-export const CREATOR_HANDLE = 'riverisbuilding';
+export const CREATOR_HANDLE = XINGE_CONTACT.douyin;
 
-/** Direct profile URLs. Douyin's account ID was resolved from the creator's share link. */
+/** 心哥's channels that have a public URL. 抖音 is named, not linked (no fabricated homepage URL). */
 export const CREATOR_CHANNELS = [
-  { id: 'rednote', href: 'https://www.xiaohongshu.com/user/profile/695bfa62000000003700029d' },
-  { id: 'bilibili', href: 'https://space.bilibili.com/1229893183' },
-  { id: 'douyin', href: 'https://www.douyin.com/user/MS4wLjABAAAALPQoqnSDKNMQsR5GNnnx_nwq-rI1MsAyqcZRNuOzKjs' },
-  { id: 'instagram', href: `https://www.instagram.com/${CREATOR_HANDLE}/` },
-  { id: 'youtube', href: `https://www.youtube.com/@${CREATOR_HANDLE}` },
+  { id: 'github', href: XINGE_CONTACT.github },
 ] as const;

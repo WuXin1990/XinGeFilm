@@ -123,10 +123,16 @@ app.commandLine.appendSwitch('ignore-connections-limit', '127.0.0.1');
 app.setName(PRODUCT_NAME);
 /* Windows shows a notification only for the app ID the Start menu shortcut carries: the installer's appId (release.mjs) */
 if (windows) app.setAppUserModelId(IDENTITY.bundleId);
+/* Independent identity (flavor.mjs): on Windows the folder version keeps userData, Studio home, the project
+   library, Saved, Skills and exports in data/ beside 心哥成片台.exe. Inherited OPENFILM_* variables are never
+   consulted for these paths, so an installed original OpenFilm cannot hijack this app's data (or vice versa). */
 app.setPath('userData', IDENTITY.userData ?? join(app.getPath('appData'), PRODUCT_NAME));
 const DATA = app.getPath('userData');
 const LOGS = join(DATA, 'logs');
-const STUDIO_HOME = IDENTITY.studioHome ?? process.env.OPENFILM_HOME ?? join(app.getPath('home'), '.openfilm');
+const STUDIO_HOME = IDENTITY.studioHome;
+for (const dir of [DATA, STUDIO_HOME, IDENTITY.library, IDENTITY.saved, IDENTITY.skills, IDENTITY.exports]) {
+  if (dir) mkdirSync(dir, { recursive: true });
+}
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
 mkdirSync(LOGS, { recursive: true });
 /* written a moment later, with what is said after it (log-file.mjs, #680); whatever waits goes as the app exits */
@@ -151,12 +157,9 @@ const studioProblem = (step, what, code) => {
   recordProblem({ area: 'studio', step, what, code, version: app.getVersion() }, { file: STUDIO_PROBLEMS });
 };
 
-/* `openfilm://` links (deep-links.mjs): a page of openfilm.dev opens the app on what it names. The installed OpenFilm
-   registers as the app that opens them; every other app of this repository its own scheme (schemeOf: OpenFilm Dev
-   `openfilm-dev://`, in development this Electron with this app's folder), and gives `openfilm://` back when it had
-   taken it (before 2026-12-03 OpenFilm Dev took it as it started, and openfilm.dev's Open in OpenFilm opened Dev).
-   macOS sends one as `open-url`, even before the app is ready; Windows in the arguments, of this instance or of a
-   second one */
+/* `openfilm://` is the original OpenFilm's scheme: 心哥成片台 never registers for it (schemeOf is always null)
+   and gives it back if an earlier build took it, so openfilm.dev links keep opening the installed original.
+   The only scheme registered here is `xingefilm://`, for 心哥导演台's bridge (below). */
 const SCHEME = schemeOf(FLAVOR, IDENTITY.bundleId);
 const links = createLinks({
   send: (link) => {
@@ -1191,7 +1194,14 @@ async function returnFilmToDirector() {
  * @param {import('./deep-links.mjs').BridgeLink} link
  */
 async function openBridgeProject(link) {
-  const refuse = (why) => log(`${new Date().toISOString()} bridge link refused (${why}): ${link.project}\n`);
+  const refuse = (why) => {
+    log(`${new Date().toISOString()} bridge link refused (${why}): ${link.project}\n`);
+    void dialog.showMessageBox({
+      type: 'warning', title: PRODUCT_NAME,
+      message: '导演台送来的工程未能打开',
+      detail: `原因：${why}\n工程：${link.project}\n请回到心哥导演台重新点“送到成片台精修”，再试一次。`,
+    }).catch(() => {});
+  };
   const requestPath = join(link.project, 'exchange', 'open-request.json');
   let request;
   try { request = JSON.parse(await readFile(requestPath, 'utf8')); } catch { return refuse('no readable open request'); }
@@ -1548,20 +1558,22 @@ async function start() {
          Windows the installer removes the program's own files only (build/installer.nsh): any folder will do */
       ...(app.isPackaged && mac ? { OPENFILM_INSTALL_DIR: dirname(dirname(process.resourcesPath)) } : {}),
       /* the program of an export's unseen windows, where this is run from source (scripts/start.mjs) */
-      ...(process.env.OPENFILM_PAGES ? { OPENFILM_PAGES: process.env.OPENFILM_PAGES } : {}),
-      ...(FLAVOR !== 'release' ? { OPENFILM_ACCOUNT_DEVICE: PRODUCT_NAME } : {}),
-      ...((IDENTITY.library ?? process.env.OPENFILM_LIBRARY) ? { OPENFILM_LIBRARY: IDENTITY.library ?? process.env.OPENFILM_LIBRARY } : {}),
-      /* a flavour with a home of its own still shares the person's library (src/locations.mjs) */
-      ...(IDENTITY.sharedHome ? { OPENFILM_SHARED_HOME: IDENTITY.sharedHome } : {}),
-      /* the app names Studio's home, which would put exports inside it (Studio's rule for a home kept apart): the
-         Desktop, where `openfilm` puts them, unless this is a flavour with a home of its own */
-      ...(IDENTITY.studioHome || process.env.OPENFILM_EXPORTS ? {} : { OPENFILM_EXPORTS: app.getPath('desktop') }),
-      /* another examples index (a file, to try one), passed through when run from source */
-      ...(process.env.OPENFILM_EXAMPLES_INDEX ? { OPENFILM_EXAMPLES_INDEX: process.env.OPENFILM_EXAMPLES_INDEX } : {}),
-      /* another Community library catalog (a local build or the preview channel, to try one), passed through when run from source */
-      ...(process.env.OPENFILM_COMMUNITY_LIBRARY_URL ? { OPENFILM_COMMUNITY_LIBRARY_URL: process.env.OPENFILM_COMMUNITY_LIBRARY_URL } : {}),
-      /* another OpenFilm service (a local one, to develop it), passed through when run from source */
-      ...(process.env.OPENFILM_API_URL ? { OPENFILM_API_URL: process.env.OPENFILM_API_URL } : {}),
+      /* from source only: a packaged 心哥成片台 never inherits the original's pages/service/catalog addresses */
+      ...(!app.isPackaged && process.env.OPENFILM_PAGES ? { OPENFILM_PAGES: process.env.OPENFILM_PAGES } : {}),
+      OPENFILM_ACCOUNT_DEVICE: PRODUCT_NAME,
+      /* this app's own library, prefs home, Saved, Skills and exports (flavor.mjs): named explicitly, so no
+         inherited OPENFILM_* variable can point Studio at the original OpenFilm's folders */
+      OPENFILM_LIBRARY: IDENTITY.library,
+      OPENFILM_SHARED_HOME: IDENTITY.sharedHome,
+      OPENFILM_SAVED: IDENTITY.saved,
+      OPENFILM_SKILLS: IDENTITY.skills,
+      OPENFILM_EXPORTS: IDENTITY.exports,
+      /* local mode: the original OpenFilm account/community service is not this app's service
+         (providers/common.mjs serviceUrl); BYOK/local agents and plugins keep working */
+      XINGE_LOCAL_MODE: '1',
+      ...(!app.isPackaged && process.env.OPENFILM_EXAMPLES_INDEX ? { OPENFILM_EXAMPLES_INDEX: process.env.OPENFILM_EXAMPLES_INDEX } : {}),
+      ...(!app.isPackaged && process.env.OPENFILM_COMMUNITY_LIBRARY_URL ? { OPENFILM_COMMUNITY_LIBRARY_URL: process.env.OPENFILM_COMMUNITY_LIBRARY_URL } : {}),
+      ...(!app.isPackaged && process.env.OPENFILM_API_URL ? { OPENFILM_API_URL: process.env.OPENFILM_API_URL } : {}),
       /* the Node the installed app brings, for the Node programs Studio starts: the app itself never runs as Node
          (node-runtime.mjs). From source none is named, and Electron runs as Node */
       ...(appNode.env.ELECTRON_RUN_AS_NODE ? {} : { OPENFILM_NODE: appNode.command }),
@@ -1586,9 +1598,10 @@ async function start() {
   try {
     env.OPENFILM_COMMAND = installOutsideCommand(STUDIO_HOME, { ffmpeg: ffmpegHere, env: {
       ...browsers,
-      /* another home than a terminal's own (a flavour's): which, and the port its Studio is on */
-      ...(STUDIO_HOME === join(app.getPath('home'), '.openfilm') ? {} : { OPENFILM_HOME: STUDIO_HOME, OPENFILM_STUDIO_PORT: String(IDENTITY.studioPort) }),
-      ...Object.fromEntries(['OPENFILM_INSTALL_DIR', 'OPENFILM_PAGES', 'OPENFILM_LIBRARY', 'OPENFILM_SHARED_HOME', 'OPENFILM_API_URL'].filter((name) => env[name]).map((name) => [name, env[name]])),
+      /* this app's home and port, always: an agent's `openfilm` command must find 心哥成片台's Studio, never
+         an installed original's (its home ~/.openfilm, port 4747) */
+      OPENFILM_HOME: STUDIO_HOME, OPENFILM_STUDIO_PORT: String(IDENTITY.studioPort),
+      ...Object.fromEntries(['OPENFILM_INSTALL_DIR', 'OPENFILM_PAGES', 'OPENFILM_LIBRARY', 'OPENFILM_SHARED_HOME', 'OPENFILM_SAVED', 'OPENFILM_SKILLS', 'OPENFILM_EXPORTS', 'XINGE_LOCAL_MODE'].filter((name) => env[name]).map((name) => [name, env[name]])),
     } });
   } catch (e) { appLog.write(`the openfilm command for agents outside could not be written: ${e.message}\n`); }
 
@@ -2175,7 +2188,7 @@ async function start() {
   /* which official skills are installed and which skills are off: the prefs.json every OpenFilm here shares (openfilm/skills usableSkills) */
   const prefsHome = env.OPENFILM_SHARED_HOME || env.OPENFILM_HOME;
   /* Same default as mySkillsDir(). Computing the folder needs no plugin manifests. */
-  const mySkills = process.env.OPENFILM_SKILLS || join(dirname(env.OPENFILM_LIBRARY || libraryDefault()), 'Skills');
+  const mySkills = IDENTITY.skills || join(dirname(env.OPENFILM_LIBRARY || libraryDefault()), 'Skills');
   /* every connector there is (openfilm/connectors: a plugin with an mcp.json, OpenFilm's, the Community's or the
      person's own), by its first remote server */
   /* Reading the catalogue loads every bundled plugin. Wait for a request from the page or an agent. */
@@ -2302,6 +2315,8 @@ async function start() {
       ...(env.OPENFILM_API_URL ? { OPENFILM_API_URL: env.OPENFILM_API_URL } : {}),
       ...(env.OPENFILM_LIBRARY ? { OPENFILM_LIBRARY: env.OPENFILM_LIBRARY } : {}),
       ...(env.OPENFILM_SHARED_HOME ? { OPENFILM_SHARED_HOME: env.OPENFILM_SHARED_HOME } : {}),
+      OPENFILM_SAVED: IDENTITY.saved, OPENFILM_SKILLS: IDENTITY.skills, OPENFILM_EXPORTS: IDENTITY.exports,
+      OPENFILM_STUDIO_PORT: String(IDENTITY.studioPort), XINGE_LOCAL_MODE: '1',
     },
     harness: async (id) => roster?.harness(id) ?? null,
     agentWaitMinutes: () => readPreferences(DATA).agentWaitMinutes,

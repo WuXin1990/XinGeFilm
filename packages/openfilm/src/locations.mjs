@@ -18,7 +18,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } fr
 import { isProjectFolder } from './project-folder.mjs';
 
 /** Studio's own home (its settings and keys, not the person's work): OPENFILM_HOME, else ~/.openfilm. */
-export const studioHomeDir = () => process.env.OPENFILM_HOME || join(homedir(), '.openfilm');
+export const studioHomeDir = () => process.env.OPENFILM_HOME || join(homedir(), '.xingefilm');
 
 /**
  * The Studio home whose prefs.json holds what every OpenFilm on this computer shares (where the library is, the skills
@@ -149,13 +149,13 @@ export function videosFolder({ platform = process.platform, home = homedir(), wi
   const was = kept();
   if (typeof was === 'string' && win32.isAbsolute(was)) return was;
   const earlier = join(home, 'Videos');
-  const folder = holdsWork(join(earlier, 'OpenFilm')) ? earlier : windows();
+  const folder = holdsWork(join(earlier, '心哥成片台')) ? earlier : windows();
   try { keep(folder); } catch { /* not kept (a home that cannot be written): decided again next time */ }
   return folder;
 }
 
 /** Where new projects go unless the person chose: OPENFILM_LIBRARY, else OpenFilm/Projects in the videos folder (~/Movies on macOS). */
-export const libraryDefault = () => process.env.OPENFILM_LIBRARY || join(videosFolder(), 'OpenFilm', 'Projects');
+export const libraryDefault = () => process.env.OPENFILM_LIBRARY || join(videosFolder(), '心哥成片台', 'Projects');
 
 /**
  * Where exports go unless a folder is picked when exporting: OPENFILM_EXPORTS, else `exports` in OPENFILM_HOME when
@@ -202,10 +202,10 @@ export const savedRoot = () => process.env.OPENFILM_SAVED || chosenFolder('saved
  * shared home each was kept until 0.6.0 (studio/server assets-move.mjs brings it over; the materials in the library's cache).
  */
 export const ASSET_FOLDERS = Object.freeze({
-  subjects: { name: 'OpenFilm Subjects', before: 'canvas-characters' },
-  brands: { name: 'OpenFilm Brands', before: 'brands' },
-  boards: { name: 'OpenFilm Boards', before: 'library-boards' },
-  materials: { name: 'OpenFilm Materials', before: null },
+  subjects: { name: '心哥成片台 Subjects', before: 'OpenFilm Subjects' },
+  brands: { name: '心哥成片台 Brands', before: 'OpenFilm Brands' },
+  boards: { name: '心哥成片台 Boards', before: 'OpenFilm Boards' },
+  materials: { name: '心哥成片台 Materials', before: 'OpenFilm Materials' },
 });
 const OWN_NAMES = new Set(Object.values(ASSET_FOLDERS).map(({ name }) => name.toLowerCase()));
 /** Whether a place in the library (from its top, `/` between folders) is one of those folders or in one: no file of the person's to list. @param {string} rel */
@@ -220,7 +220,7 @@ export function assetsRoot(home = sharedHome()) {
   if (process.env.OPENFILM_SAVED) return process.env.OPENFILM_SAVED;
   const chosen = chosenFolder('savedFolder', home);
   if (chosen) return existsSync(chosen) ? chosen : null;
-  return process.env.OPENFILM_LIBRARY || !relative(join(homedir(), '.openfilm'), home) ? savedDefault() : null;
+  return process.env.OPENFILM_LIBRARY || !relative(join(homedir(), '.xingefilm'), home) ? savedDefault() : null;
 }
 
 /**
@@ -316,7 +316,7 @@ export function requireOutsideInstallation(/** @type {string} */ path) {
     return !isAbsolute(back) && back.split(sep)[0] !== '..';
   };
   if (inside(installed, path) || inside(diskPath(resolve(installed)), diskPath(resolve(path)))) {
-    throw new Error(`Choose a folder outside the OpenFilm installation directory (${installed}). An update can replace that directory.`);
+    throw new Error(`Choose a folder outside the 心哥成片台 installation directory (${installed}). An update can replace that directory.`);
   }
 }
 
@@ -331,7 +331,7 @@ export function usableFolder(value) {
   if (dirname(path) === path) throw new Error('Choose a folder on that disk, not the disk itself.');
   requireOutsideInstallation(path);
   for (const home of new Set([resolve(studioHomeDir()), resolve(sharedHome())])) {
-    if (path === home || path.startsWith(home + sep)) throw new Error('OpenFilm keeps its own settings there: choose another folder.');
+    if (path === home || path.startsWith(home + sep)) throw new Error('心哥成片台 keeps its own settings there: choose another folder.');
   }
   try {
     mkdirSync(path, { recursive: true });

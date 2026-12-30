@@ -7,7 +7,8 @@
 - 本仓库是心哥的定制版，界面品牌为「心哥成片台」，不是 OpenFilm 官方版，也不代表 OpenFilm 官方背书。
 - 原项目版权与署名归 OpenFilm contributors 所有；本定制版遵循 MIT License，协议与商标说明见 [LICENSE](LICENSE)、[TRADEMARK.md](TRADEMARK.md) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 下方保留上游 OpenFilm 的原始 README 作为功能与来源说明；其中官网、下载、社区、账号、积分及官方服务链接均属上游，不应视为心哥成片台的官方渠道。
-- 当前为第一版改名加专属 Logo（心字胶片框）：应用身份与数据目录分离、安装包命名仍在后续阶段处理，暂不作为正式发布版。
+- 独立版形态：Windows x64 免安装文件夹版，解压一次直接运行文件夹里的「心哥成片台.exe」，数据在 exe 旁的 `data/`（user-data、studio-home、library/Projects、library/Saved、library/Skills、exports）；与原版 OpenFilm 的数据、项目、登录、缓存、端口（5147）、协议（只注册 `xingefilm://`，不占原版 `openfilm://`）、更新源和社区入口彻底隔离，账号/社区为本地模式。与心哥导演台互传：导演台送工程到成片台精修（`xingefilm://`，token/路径/过期校验），成片台回传成片到导演台（`xingedirector://`，hash/size/相对路径校验）。
+- 联系心哥：抖音「心哥｜一个人做AI漫剧」（在抖音搜名字）、微信二维码见软件内联系入口、心哥API https://xingeapi.traesite.cn、GitHub https://github.com/WuXin1990 。
 
 ---
 
