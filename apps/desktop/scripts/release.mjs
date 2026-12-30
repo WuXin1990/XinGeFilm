@@ -38,6 +38,7 @@ import { USAGE, strictTransport } from './mac-info.mjs';
 import { PAGES, pagesCompiler } from '../native/pages.mjs';
 import { installElectronLicenses, readElectronLicenses, verifyElectronLicenses } from './electron-licenses.mjs';
 import { verifyInstallerLicenses } from './installer-licenses.mjs';
+import { parseCommandJson, tarballName, withoutPackLifecycleScripts } from './pack-output.mjs';
 
 const require = createRequire(import.meta.url);
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -117,23 +118,34 @@ if (linux) cpSync(join(desktop, 'build/icon.png'), join(stage, 'build/icon.png')
 /* the mark 心哥成片台 shows in the notification area (main.mjs showTray): Windows' own icon of 心哥成片台.exe, as Electron
    asks the shell for it, is the plain program icon every .exe without one gets, not the one resedit wrote */
 if (win) cpSync(join(desktop, 'build/icon.ico'), join(stage, 'build/icon.ico'));
-const pack = (dir) => packageManager('npm', ['pack', '--ignore-scripts', '--pack-destination', work, '--silent'], { cwd: dir, encoding: 'utf8' }).trim().split('\n').pop();
+const pack = (dir) => tarballName(packageManager('npm', ['pack', '--ignore-scripts', '--pack-destination', work, '--silent'], { cwd: dir, encoding: 'utf8' }));
 /* the plugins that come with OpenFilm go in the package's own folder while it is packed (the release packs with
    --ignore-scripts, so the package's prepack does not), then away again */
 run(process.execPath, [join(protocol, 'scripts/bundle-plugins.mjs')], { cwd: protocol });
 try {
   // Let npm select the package files. Keep only this build's editor in the tarball.
-  const [listing] = JSON.parse(packageManager('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], {
+  // Node 22's npm 10 runs the package's `prepare` (vite build) despite
+  // --ignore-scripts, so Vite's log precedes the JSON on stdout; parse only
+  // the JSON value (pack-output.mjs).
+  const [listing] = parseCommandJson(packageManager('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], {
     cwd: protocol, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
-  }));
+  }), 'npm pack --dry-run --json output');
+  if (!Array.isArray(listing?.files)) throw new Error('npm pack --dry-run --json did not list the package files.');
   copyPackageInputs(protocol, packageRoot, listing.files);
+  /* The staged package is packed next, from a folder with no Vite config or
+     dev dependencies: its pack lifecycle scripts must not run there (the
+     editor is already built above, and prepack would switch product.json
+     to the upstream official feed). npm 10 runs `prepare` even with
+     --ignore-scripts, so strip the scripts from the staged manifest. */
+  const stagedManifest = join(packageRoot, 'package.json');
+  writeFileSync(stagedManifest, `${JSON.stringify(withoutPackLifecycleScripts(JSON.parse(readFileSync(stagedManifest, 'utf8'))), null, 2)}\n`);
 } finally {
   run(process.execPath, [join(protocol, 'scripts/bundle-plugins.mjs'), '--clean'], { cwd: protocol });
 }
 const packed = pack(packageRoot);
 const dependencies = { ...pkg.dependencies, openfilm: `file:../${packed}` };
 /* npm takes the versions pnpm's lockfile has (locked-versions.mjs): what the tests ran with, not the latest */
-const lockedTree = JSON.parse(packageManager('pnpm', ['list', '--prod', '--depth', 'Infinity', '--json'], { cwd: desktop, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }))[0];
+const lockedTree = parseCommandJson(packageManager('pnpm', ['list', '--prod', '--depth', 'Infinity', '--json'], { cwd: desktop, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }), 'pnpm list --json output')[0];
 writeFileSync(join(stage, 'package.json'), `${JSON.stringify({
   name: 'xingefilm-desktop',
   productName: NAME,
