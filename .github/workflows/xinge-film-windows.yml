@@ -1,9 +1,16 @@
 name: xinge-film-windows
 # 心哥成片台 independent Windows x64 folder version: unzip once, run 心哥成片台.exe inside,
-# data/ beside the exe. No installer, no Release, no tag, no upstream update feed.
-# Run by hand: Actions -> xinge-film-windows -> Run workflow (branch: main).
+# data/ beside the exe. No installer, no upstream update feed; the app updates itself from
+# this repo's formal Releases (apps/desktop/src/xinge-update.mjs).
+# By hand (Actions -> xinge-film-windows -> Run workflow): builds the folder artifact only.
+# A version tag vX.Y.Z (matching the package versions) also packages
+# 心哥成片台-windows-vX.Y.Z.zip + .sha256 and publishes a formal GitHub Release with them.
+# Ordinary pushes to main build nothing and release nothing.
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*.*.*'
 permissions:
   contents: read
 concurrency:
@@ -30,7 +37,7 @@ jobs:
           python-version: '3.12'
       - run: pnpm install --frozen-lockfile
 
-      - name: Identity, bridge, return and contact tests
+      - name: Identity, bridge, return, contact and auto-update tests
         shell: pwsh
         run: |
           node --test `
@@ -38,7 +45,10 @@ jobs:
             apps/desktop/src/deep-links.test.mjs `
             apps/desktop/src/return-film.test.mjs `
             apps/desktop/src/install-incomplete.test.mjs `
-            apps/desktop/src/xinge-contact.test.mjs
+            apps/desktop/src/xinge-contact.test.mjs `
+            apps/desktop/src/xinge-update.test.mjs `
+            apps/desktop/src/menu.test.mjs `
+            apps/desktop/src/update-controller.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Windows grade helper (same input the upstream desktop build uses)
@@ -111,3 +121,124 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: apps/desktop/.release/win-x64/out/win-unpacked/**
+
+      - name: Package the release zip + sha256 (exe at zip root, no data, no nesting)
+        id: package
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+          foreach ($pkg in 'packages/openfilm/package.json', 'packages/shared/package.json') {
+            $other = (Get-Content $pkg -Raw | ConvertFrom-Json).version
+            if ($other -ne $version) { throw "$pkg version $other does not match apps/desktop $version" }
+          }
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $tag = $env:GITHUB_REF_NAME
+            if ($tag -ne "v$version") { throw "tag $tag does not match package version v$version" }
+          }
+          $app = 'apps/desktop/.release/win-x64/out/win-unpacked'
+          if (Test-Path "$app/data") { throw "data/ must not ship in the release zip" }
+          $zipName = "心哥成片台-windows-v$version.zip"
+          $zip = Join-Path $env:RUNNER_TEMP $zipName
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          # Python zipfile, not Compress-Archive: entry names always use '/', which the
+          # in-app updater's zip-entry safety check requires (no backslash paths).
+          $zipScript = Join-Path $env:RUNNER_TEMP 'make-release-zip.py'
+          @'
+          import os, sys, zipfile
+          app, dest = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+              for root, dirs, files in os.walk(app):
+                  dirs.sort()
+                  for name in sorted(files):
+                      full = os.path.join(root, name)
+                      archive.write(full, os.path.relpath(full, app).replace(os.sep, '/'))
+          '@ | Set-Content -Path $zipScript -Encoding ascii
+          python $zipScript $app $zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $names = @($archive.Entries | ForEach-Object { $_.FullName })
+          } finally { $archive.Dispose() }
+          if ($names -notcontains '心哥成片台.exe') { throw "心哥成片台.exe is not at the zip root" }
+          if ($names | Where-Object { $_ -like 'data/*' -or $_ -like '*/data/*' }) { throw "data/ inside the release zip" }
+          if ($names | Where-Object { $_ -like '*.zip' }) { throw "nested zip inside the release zip" }
+          if ($names -notcontains 'resources/app.asar') { throw "resources/app.asar missing from the release zip" }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $shaFile = "$zip.sha256"
+          Set-Content -Path $shaFile -Value "$hash  $zipName" -Encoding ascii -NoNewline
+          Add-Content -Path $shaFile -Value '' -Encoding ascii
+          Write-Host "packaged $zipName sha256=$hash entries=$($names.Count)"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "zip_name=$zipName" >> $env:GITHUB_OUTPUT
+          "zip_path=$zip" >> $env:GITHUB_OUTPUT
+          "sha_path=$shaFile" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 心哥成片台-windows-v${{ steps.package.outputs.version }}-zip
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            ${{ steps.package.outputs.zip_path }}
+            ${{ steps.package.outputs.sha_path }}
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      zip_name: ${{ steps.package.outputs.zip_name }}
+
+  release:
+    # only a version tag publishes; manual runs and main pushes never do
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows-x64-folder
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: 心哥成片台-windows-v${{ needs.windows-x64-folder.outputs.version }}-zip
+          path: release-assets
+      - name: Publish the formal GitHub Release (zip + sha256)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = '${{ needs.windows-x64-folder.outputs.version }}'
+          $zipName = '${{ needs.windows-x64-folder.outputs.zip_name }}'
+          $zip = Join-Path 'release-assets' $zipName
+          $sha = "$zip.sha256"
+          if (-not (Test-Path $zip)) { throw "release zip missing: $zip" }
+          if (-not (Test-Path $sha)) { throw "release checksum missing: $sha" }
+          $expected = ((Get-Content $sha -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expected -ne $actual) { throw "sha256 mismatch: file says $expected, zip is $actual" }
+          $notes = @"
+          心哥成片台 v$version（Windows x64 文件夹版，免安装）
+
+          - 新用户：下载 $zipName，解压一次，打开文件夹里的 心哥成片台.exe。工程和数据保存在 exe 旁边的 data 文件夹。
+          - 已在用旧版：软件里会提醒更新，点“立即更新”即可；更新只换程序文件，不动 data 文件夹。
+          - 未签名：Windows SmartScreen 提示时点“更多信息”→“仍要运行”。
+          - 校验：$zipName.sha256 是这个 zip 的 SHA-256。
+          "@
+          Set-Content -Path release-notes.md -Value $notes -Encoding utf8
+          gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # The tag may have been created from the Releases page, leaving an empty
+            # release behind: upload into it and publish formally instead of failing.
+            gh release upload $env:GITHUB_REF_NAME $zip $sha --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY `
+              --title "心哥成片台 v$version" --notes-file release-notes.md `
+              --draft=false --prerelease=false
+          } else {
+            gh release create $env:GITHUB_REF_NAME $zip $sha `
+              --repo $env:GITHUB_REPOSITORY `
+              --title "心哥成片台 v$version" `
+              --notes-file release-notes.md `
+              --verify-tag
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
