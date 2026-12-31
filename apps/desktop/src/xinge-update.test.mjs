@@ -267,6 +267,9 @@ test('controller: check prompts with notes, download readies, restart installs v
     assert.equal(state.availableVersion, '0.6.2');
     /* the prompt chain (dialog -> download -> ready dialog -> install) runs async */
     for (let i = 0; i < 100 && !quit; i += 1) await new Promise((done) => setTimeout(done, 20));
+    /* quit() fires inside install(); let the prompt chain unwind fully so no
+       async work is still running when the test (and its scratch dir) ends */
+    await new Promise((done) => setTimeout(done, 100));
     assert.equal(dialogs[0].message, '发现新版本 v0.6.2');
     assert.ok(dialogs[0].detail.includes('更新说明'), 'release notes shown');
     assert.ok(dialogs[0].buttons.includes('立即更新') && dialogs[0].buttons.includes('手动下载'));

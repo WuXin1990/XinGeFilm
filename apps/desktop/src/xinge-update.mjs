@@ -207,6 +207,7 @@ export function createXingeUpdates({
   let promptedAt = 0;
   let etag = null;
   let timer = null;
+  let promptTimer = null;
 
   const publish = (patch) => { state = { ...state, ...patch }; onState({ ...state }); };
   const log = (entry) => {
@@ -362,7 +363,8 @@ export function createXingeUpdates({
         });
         if (response.status === 304) {
           publish({ status: candidate ? 'available' : 'current', checkedAt: now(), error: null });
-          return;
+          if (prompt && candidate) schedulePrompt();
+          return { ...state };
         }
         if (!response.ok) {
           throw updateError([403, 404, 429].includes(response.status) ? 'unavailable' : 'failed', `检查更新失败（HTTP ${response.status}）`);
@@ -376,7 +378,7 @@ export function createXingeUpdates({
             notes: candidate.notes, releaseUrl: candidate.releaseUrl,
           });
           log({ status: 'available', version, target: candidate.version });
-          if (prompt) void promptAvailable().catch(() => {});
+          if (prompt) schedulePrompt();
         } else {
           publish({ status: 'current', availableVersion: null, checkedAt: now(), error: null, notes: null, releaseUrl: null });
         }
@@ -385,9 +387,21 @@ export function createXingeUpdates({
         publish({ status: 'error', error: code, checkedAt: now() });
         log({ status: 'error', version, error: code });
       }
+      return { ...state };
     })().finally(() => { checking = null; });
-    await checking;
-    return { ...state };
+    return checking;
+  }
+
+  /* The prompt is a separate step after the check: it must not start (and, with a
+     fast answer, race into downloading) before check() has returned the
+     'available' snapshot to its caller. A macrotask keeps that ordering. */
+  function schedulePrompt() {
+    if (promptTimer) return;
+    promptTimer = setTimeout(() => {
+      promptTimer = null;
+      void promptAvailable().catch(() => {});
+    }, 0);
+    promptTimer.unref?.();
   }
 
   return {
@@ -430,6 +444,6 @@ export function createXingeUpdates({
     channel: () => 'stable',
     setChannel: () => {},
     installAtLaunch: async () => ({ installing: false, dismiss: () => {} }),
-    close() { if (timer) clearTimeout(timer); },
+    close() { if (timer) clearTimeout(timer); if (promptTimer) clearTimeout(promptTimer); },
   };
 }
