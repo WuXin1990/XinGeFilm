@@ -125,6 +125,11 @@ jobs:
       - name: Package the release zip + sha256 (exe at zip root, no data, no nesting)
         id: package
         shell: pwsh
+        env:
+          # zip name and exe name are Chinese: never let a GBK console codepage
+          # touch Python's argv/stdout (UnicodeEncodeError on the runner)
+          PYTHONUTF8: '1'
+          PYTHONIOENCODING: utf-8
         run: |
           $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
           foreach ($pkg in 'packages/openfilm/package.json', 'packages/shared/package.json') {
@@ -158,6 +163,8 @@ jobs:
                       info.external_attr = 0o644 << 16
                       with open('\\\\?\\' + os.path.abspath(full), 'rb') as fh, archive.open(info, 'w') as out:
                           shutil.copyfileobj(fh, out, 1024 * 1024)
+          with zipfile.ZipFile(dest) as archive:
+              print(f'release zip ok: {len(archive.namelist())} entries')
           '@ | Set-Content -Path $zipScript -Encoding ascii
           python $zipScript $app $zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -172,8 +179,7 @@ jobs:
           if ($names -notcontains 'resources/app.asar') { throw "resources/app.asar missing from the release zip" }
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           $shaFile = "$zip.sha256"
-          Set-Content -Path $shaFile -Value "$hash  $zipName" -Encoding ascii -NoNewline
-          Add-Content -Path $shaFile -Value '' -Encoding ascii
+          [IO.File]::WriteAllText($shaFile, "$hash  $zipName`n", [Text.UTF8Encoding]::new($false))
           Write-Host "packaged $zipName sha256=$hash entries=$($names.Count)"
           "version=$version" >> $env:GITHUB_OUTPUT
           "zip_name=$zipName" >> $env:GITHUB_OUTPUT
