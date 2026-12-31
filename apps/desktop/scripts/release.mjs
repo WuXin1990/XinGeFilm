@@ -6,9 +6,12 @@
  * `--platform=win --target=nsis` for the installer instead; `--platform=linux --arch=x64
  * [--target=deb,AppImage]` for Linux; `--preview` for "心哥成片台 Preview", an app of its own).
  *
- * No upstream update feed, ever: the staged `openfilm` package gets product.json (empty feed, the app
- * never looks for updates). `--official` (the upstream OpenFilm release) is refused. Nothing is uploaded
- * and no Release/tag is made by this script.
+ * No upstream update feed, ever: the staged `openfilm` package gets product.json (empty feed, so
+ * electron-updater never looks for updates; publish stays null, no app-update.yml is written).
+ * The Windows folder version updates itself from the formal Releases of WuXin1990/XinGeFilm
+ * instead (src/xinge-update.mjs, shipped in src/ below; the workflow packages the zip + .sha256
+ * and makes the Release). `--official` (the upstream OpenFilm release) is refused. Nothing is
+ * uploaded and no Release/tag is made by this script.
  *
  *   1. the window's page (shell/) and Studio's editor on its own (the `openfilm` package's UI) are built;
  *   2. a stage folder gets the app's own files and a plain npm install of what it needs at run time;
@@ -84,7 +87,7 @@ const preview = process.argv.includes('--preview');
 if (preview && official) throw new Error('--preview is never the official build');
 const NAME = preview ? '心哥成片台 Preview' : '心哥成片台';
 const executableName = preview ? 'xingefilm-preview' : 'xingefilm';
-/* product.json only: its update feed is empty, so a 心哥成片台 build never looks for updates (never the upstream feed) */
+/* product.json only: its update feed is empty, so electron-updater never looks for updates (never the upstream feed); the folder version checks 心哥's own GitHub Releases in src/xinge-update.mjs */
 const productFile = join(protocol, 'product.json');
 const product = JSON.parse(readFileSync(productFile, 'utf8'));
 const updates = typeof product.desktop?.updates === 'string' ? product.desktop.updates.trim().replace(/\/+$/, '') : '';
@@ -114,6 +117,10 @@ run(process.execPath, [vite, 'build', '--config', 'studio/ui/vite.config.ts', '-
 
 /* 2. the stage */
 cpSync(join(desktop, 'src'), join(stage, 'src'), { recursive: true, filter: (from) => !from.endsWith('.test.mjs') });
+/* the folder version's updater ships inside the archive; the app copies it out to run (xinge-update.mjs) */
+for (const name of ['xinge-update.mjs', 'xinge-update-core.mjs', 'xinge-update-apply.mjs']) {
+  if (!existsSync(join(stage, 'src', name))) throw new Error(`the staged app is missing src/${name}: the folder version could not update itself`);
+}
 if (linux) cpSync(join(desktop, 'build/icon.png'), join(stage, 'build/icon.png'));
 /* the mark 心哥成片台 shows in the notification area (main.mjs showTray): Windows' own icon of 心哥成片台.exe, as Electron
    asks the shell for it, is the plain program icon every .exe without one gets, not the one resedit wrote */

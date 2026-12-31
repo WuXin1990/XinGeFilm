@@ -86,6 +86,7 @@ function VersionCard() {
 
 /** 心哥联系方式: 抖音 (named, not linked), WeChat QR, 心哥API and GitHub. */
 function ContactCard() {
+  const t = useT();
   return (
     <div className={styles.contact} data-projects-contact="xinge">
       <strong>联系心哥</strong>
@@ -93,6 +94,8 @@ function ContactCard() {
       <img src={XINGE_WECHAT_QR} alt="心哥微信二维码" width={132} height={132} />
       <small>微信扫一扫加心哥</small>
       <a href={XINGE_CONTACT.api} target="_blank" rel="noreferrer">心哥API</a>
+      <a href={XINGE_CONTACT.apiKeys} target="_blank" rel="noreferrer" data-xinge-api-key-entry="">{t('settings.providers.xingeApi.action')}</a>
+      <small>{t('settings.providers.xingeApi.steps')}</small>
       <a href={XINGE_CONTACT.github} target="_blank" rel="noreferrer">GitHub：WuXin1990</a>
     </div>
   );

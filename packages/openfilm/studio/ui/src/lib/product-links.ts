@@ -9,6 +9,8 @@ export const XINGE_CONTACT = {
   /** 抖音 account name (no homepage URL is published here: search the name in 抖音) */
   douyin: '心哥｜一个人做AI漫剧',
   api: 'https://xingeapi.traesite.cn',
+  /** 注册 / 获取 API Key: the API-keys page (signed-out visitors sign in / register first, then land here) */
+  apiKeys: 'https://xingeapi.traesite.cn/dashboard.html#keys',
   github: 'https://github.com/WuXin1990',
   repo: 'https://github.com/WuXin1990/XinGeFilm',
 } as const;

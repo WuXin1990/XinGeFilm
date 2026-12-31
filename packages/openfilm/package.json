@@ -1,6 +1,6 @@
 {
   "name": "openfilm",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "心哥成片台 (XinGe Film Studio): films as web pages, agent skills, the `openfilm` command, and Studio for AI comic-drama finishing; customized from the MIT-licensed OpenFilm project.",
   "license": "MIT",
   "homepage": "https://github.com/WuXin1990/XinGeFilm",

@@ -2931,6 +2931,11 @@ export const zhCN: Words = {
       connected: '已连接',
       keyNote: '你的密钥直接向该服务付费。它只保存在这台电脑上，且只会发送给对应的服务。',
       getKey: '获取 {name} 密钥',
+      xingeApi: {
+        title: '还没有模型服务？可以用心哥API',
+        action: '注册 / 获取 API Key',
+        steps: '注册登录 → 创建 API 密钥并充值 → 回来粘贴 Key',
+      },
       key: '密钥',
       region: '区域（如 eastus）',
       dashscopeHost: 'DashScope 工作空间域名或原生 API 地址（可选）',

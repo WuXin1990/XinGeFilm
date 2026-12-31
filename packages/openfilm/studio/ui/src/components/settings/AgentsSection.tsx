@@ -40,6 +40,7 @@ import { SettingsSelect } from './SettingsSelect';
 import { SettingsButton, SettingsField, SettingsGroup, SettingsInset, SettingsItem, SettingsLinkButton, SettingsPage, SettingsStatus, SettingsSwitch, settingsError, underMark } from './ui';
 import { AgentConnectionHelp } from './AgentConnectionHelp';
 import { OpenFilmAgentDialog } from './OpenFilmAgentDialog';
+import { XingeApiKeyEntry } from '@/components/XingeApiKeyEntry';
 
 /** What the app knows of the agents, as it changes; null: not said yet. */
 export function useHostAgents(): HostAgent[] | null {
@@ -598,6 +599,7 @@ function OwnModels({ agent, onDone }: { agent: HostAgent; onDone: () => void }) 
           <SettingsButton variant="quiet" onClick={onDone}>{t('settings.agents.done')}</SettingsButton>
         </div>
       ) : null}
+      <XingeApiKeyEntry />
       <p className="text-[13px] leading-relaxed text-[var(--text-faint)]">{t('settings.agents.byokNote')}</p>
       <p className="text-[13px] leading-relaxed text-[var(--text-faint)]">{t('settings.agents.byokRules')}</p>
     </SettingsInset>

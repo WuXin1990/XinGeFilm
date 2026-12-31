@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useT } from '@/i18n';
 import type { OwnService, OwnServiceFields, ProvidersHook } from '@/lib/providers';
 import { SettingsButton, SettingsField, SettingsGroup, SettingsInset, SettingsItem, SettingsStatus, settingsError, settingsLink, underMark } from './ui';
+import { XingeApiKeyEntry } from '@/components/XingeApiKeyEntry';
 
 /** Whether the last change that failed was to one of the person's own services (it is said under its form). */
 export const customProblem = (hook: ProvidersHook) => hook.problemFor === 'custom' || Boolean(hook.state?.custom.some((s) => s.id === hook.problemFor));
@@ -114,6 +115,7 @@ function ServiceForm({ hook, service, onDone }: { hook: ProvidersHook; service: 
             placeholder={service?.last4 && !dropKey ? t('settings.providers.own.keyKeep').replaceAll('{last4}', service.last4) : t('settings.providers.own.keyOptional')}
             className="font-mono placeholder:font-sans" />
         ))}
+        <XingeApiKeyEntry compact />
         {service?.last4 && !key && !dropKey ? (
           <button type="button" className={`${settingsLink} self-start text-[13.5px]`} onClick={() => setDropKey(true)}>{t('settings.providers.own.removeKey')}</button>
         ) : null}

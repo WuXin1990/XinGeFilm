@@ -2587,8 +2587,11 @@ async function start() {
       },
       updates: updates.packaged ? {
         check: () => updates.manualCheck(menuLanguage),
-        beta: updates.channel() === 'beta',
-        setBeta: (on) => updates.setChannel(on ? 'beta' : 'stable'),
+        /* the folder version updates from formal 心哥 Releases only: no beta channel to offer */
+        ...(updates.betaSupported === false ? {} : {
+          beta: updates.channel() === 'beta',
+          setBeta: (on) => updates.setChannel(on ? 'beta' : 'stable'),
+        }),
       } : null,
     });
     /* 回传成片到导演台 sits in File under Open Project (its words in return-film.mjs) */

@@ -2968,6 +2968,11 @@ export const en = {
       connected: 'Connected',
       keyNote: 'Your key pays the service directly. It stays on this computer and goes only to its own service.',
       getKey: 'Get your {name} key',
+      xingeApi: {
+        title: 'No model service yet? Use 心哥API (XinGe API)',
+        action: 'Register / get an API key',
+        steps: 'Sign up / sign in → create an API key and top up → come back and paste the key',
+      },
       key: 'Key',
       region: 'Region (eastus, …)',
       dashscopeHost: 'DashScope workspace host or native API address (optional)',

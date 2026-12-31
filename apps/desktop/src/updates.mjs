@@ -1,5 +1,10 @@
 /**
- * Updates, for the packaged app only. electron-updater reads the feed written into the app when it was built
+ * Updates, for the packaged app only.
+ *
+ * 心哥成片台 Windows folder version (心哥成片台.exe with data/ beside it): its own updater
+ * (xinge-update.mjs) checks only the formal Releases of WuXin1990/XinGeFilm and swaps the
+ * program files in place, never data/. No electron-updater, no NSIS, no upstream feed.
+ * Other builds keep the behaviour below: electron-updater reads the feed written into the app when it was built
  * (scripts/release.mjs: the product's `desktop.updates`; a build with none never looks for updates), on the channel
  * chosen here (update-channel.mjs), and downloads a new version in the background (update-controller.mjs says where
  * it is; update-schedule.mjs when to look). Studio's top bar offers Restart once it is ready (shell/bridge.ts `update`), and the menu's "Check for Updates…" answers with a dialog
@@ -11,7 +16,7 @@
 import { BrowserWindow, app, autoUpdater as nativeUpdater, dialog, nativeTheme, net, powerMonitor, shell } from 'electron';
 import { existsSync, readFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createUpdateController } from './update-controller.mjs';
 import { LINUX_DOWNLOAD_URL, createManualFeedUpdater, linuxUpdateMode, parseAppUpdateUrl } from './update-linux.mjs';
@@ -21,6 +26,7 @@ import { UPDATE_CHANNELS, readUpdateChannel, useUpdateChannel, writeUpdateChanne
 import { createManualUpdateCheck } from './update-menu.mjs';
 import { scheduleUpdateChecks } from './update-schedule.mjs';
 import { installRequestTimeout } from './updater-timeout.mjs';
+import { createXingeUpdates } from './xinge-update.mjs';
 
 /**
  * @param {{ dataDir: string, productName: string, getWindow: () => Electron.BaseWindow | null,
@@ -40,6 +46,44 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
       channel: () => 'stable', setChannel: () => {}, close: () => {},
     };
   };
+
+  /* 心哥成片台 folder version: packaged Windows build, 心哥成片台.exe at the folder root and
+     data/user-data beside it (flavor.mjs). Preview (data-preview/) and every other build fall
+     through to the feed behaviour below, which for 心哥成片台 builds is off (empty feed). */
+  const appDir = dirname(process.execPath);
+  const folderVersion = app.isPackaged && process.platform === 'win32' && productName === '心哥成片台'
+    && basename(process.execPath) === '心哥成片台.exe'
+    && resolve(dataDir).toLowerCase() === resolve(appDir, 'data', 'user-data').toLowerCase();
+  if (folderVersion) {
+    const controller = createXingeUpdates({
+      version: app.getVersion(),
+      appDir,
+      dataDir,
+      resourcesPath: process.resourcesPath,
+      fetchImpl: (...args) => net.fetch(...args),
+      showMessage: (options) => {
+        const win = getWindow();
+        return win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
+      },
+      openExternal: (url) => shell.openExternal(url),
+      prepareRestart,
+      beforeInstall,
+      quit: () => app.quit(),
+      onState,
+    });
+    const schedule = scheduleUpdateChecks({ controller });
+    const wake = () => schedule.wake();
+    powerMonitor.on('resume', wake);
+    return {
+      ...controller,
+      manualCheck: () => controller.manualCheck(),
+      close() {
+        schedule.stop();
+        powerMonitor.removeListener('resume', wake);
+        controller.close();
+      },
+    };
+  }
 
   /* run from source, or built with no update feed (electron-builder writes app-update.yml only with one) */
   const updateConfigPath = join(process.resourcesPath, 'app-update.yml');

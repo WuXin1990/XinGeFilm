@@ -14,7 +14,7 @@ import { MENU_WORDS } from './i18n/menu.mjs';
  * @param {{ productName: string, packaged: boolean, language?: string, toggleChat: () => void, openProject: () => void,
  *           reload: () => void, devTools: () => void, openSettings: () => void, showLicenses: () => void,
  *           tabs: { open: () => void, close: () => void, reopen: () => void, step: (by: number) => void, pick: (n: number) => void },
- *           updates?: { check: () => Promise<void>, beta: boolean, setBeta: (on: boolean) => void } | null }} actions
+ *           updates?: { check: () => Promise<void>, beta?: boolean, setBeta?: (on: boolean) => void } | null }} actions
  * @returns {Electron.MenuItemConstructorOptions[]}
  */
 export function applicationMenuTemplate({ productName, packaged, language = 'en', toggleChat, openProject, reload, devTools, openSettings, showLicenses, tabs, updates = null }, platform = process.platform) {
@@ -34,7 +34,8 @@ export function applicationMenuTemplate({ productName, packaged, language = 'en'
         try { await updates.check(); } finally { item.enabled = true; }
       },
     },
-    { label: say('betaUpdates'), type: 'checkbox', checked: updates.beta, click: (item) => updates.setBeta(item.checked) },
+    /* no beta channel in the 心哥成片台 folder version (formal Releases only): no checkbox there */
+    ...(updates.setBeta ? [{ label: say('betaUpdates'), type: 'checkbox', checked: updates.beta, click: (item) => updates.setBeta(item.checked) }] : []),
   ] : [];
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const helpItems = mac ? [] : [...updateItems];

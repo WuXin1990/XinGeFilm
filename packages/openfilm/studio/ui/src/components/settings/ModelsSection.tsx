@@ -32,6 +32,7 @@ import { ProviderMark } from './ProviderMark';
 import { KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
 import { SettingsGroup, SettingsItem, SettingsPage, settingsPick } from './ui';
 import { CustomServices } from './CustomServices';
+import { XingeApiKeyEntry } from '@/components/XingeApiKeyEntry';
 import { localEntry, LocalModelStore, type StorePage } from './LocalModels';
 import { LargeDialogPage } from '../LargeDialog';
 import { comfyEntry, ComfyUIDialog } from './ComfyUI';
@@ -82,6 +83,7 @@ export function ModelsSection({ store, onStore, onBack }: {
       <div ref={services} className={store ? 'hidden' : 'contents'}>
         <LargeDialogPage titleId={store ? undefined : 'settings-title'} title={t('settings.sections.models')}>
           <SettingsPage>
+            <XingeApiKeyEntry />
             {state ? (
               <>
                 <ServicesBar hook={hook} onOpen={open} local={[localEntry(t, local), comfyEntry(t, state.providers.find((p) => p.id === 'comfyui'))]} />

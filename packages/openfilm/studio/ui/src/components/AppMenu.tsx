@@ -221,6 +221,10 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
         <a role="menuitem" tabIndex={-1} className={styles.row} href={XINGE_CONTACT.api} target="_blank" rel="noreferrer" onClick={() => dismiss(true)}>
           <span className={styles.label}>心哥API</span>
         </a>
+        <a role="menuitem" tabIndex={-1} className={styles.row} href={XINGE_CONTACT.apiKeys} target="_blank" rel="noreferrer" onClick={() => dismiss(true)} data-xinge-api-key-entry="">
+          <span className={styles.label}>{t('settings.providers.xingeApi.action')}</span>
+        </a>
+        <p className={styles.groupLabel}>{t('settings.providers.xingeApi.steps')}</p>
         <a role="menuitem" tabIndex={-1} className={styles.row} href={XINGE_CONTACT.github} target="_blank" rel="noreferrer" onClick={() => dismiss(true)}>
           <span className={styles.label}>GitHub：WuXin1990</span>
         </a>
