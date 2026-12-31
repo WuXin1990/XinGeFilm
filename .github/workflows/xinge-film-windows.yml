@@ -4,7 +4,7 @@ name: xinge-film-windows
 # this repo's formal Releases (apps/desktop/src/xinge-update.mjs).
 # By hand (Actions -> xinge-film-windows -> Run workflow): builds the folder artifact only.
 # A version tag vX.Y.Z (matching the package versions) also packages
-# 心哥成片台-windows-vX.Y.Z.zip + .sha256 and publishes a formal GitHub Release with them.
+# XinGeFilm-windows-vX.Y.Z.zip + .sha256 and publishes a formal GitHub Release with them.
 # Ordinary pushes to main build nothing and release nothing.
 on:
   workflow_dispatch:
@@ -142,7 +142,7 @@ jobs:
           }
           $app = 'apps/desktop/.release/win-x64/out/win-unpacked'
           if (Test-Path "$app/data") { throw "data/ must not ship in the release zip" }
-          $zipName = "心哥成片台-windows-v$version.zip"
+          $zipName = "XinGeFilm-windows-v$version.zip"
           $zip = Join-Path $env:RUNNER_TEMP $zipName
           if (Test-Path $zip) { Remove-Item $zip -Force }
           # Python zipfile, not Compress-Archive: entry names always use '/', which the
@@ -165,7 +165,7 @@ jobs:
                           shutil.copyfileobj(fh, out, 1024 * 1024)
           with zipfile.ZipFile(dest) as archive:
               print(f'release zip ok: {len(archive.namelist())} entries')
-          '@ | Set-Content -Path $zipScript -Encoding ascii
+          '@ | Set-Content -Path $zipScript -Encoding utf8
           python $zipScript $app $zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -174,8 +174,11 @@ jobs:
             $names = @($archive.Entries | ForEach-Object { $_.FullName })
           } finally { $archive.Dispose() }
           if ($names -notcontains '心哥成片台.exe') { throw "心哥成片台.exe is not at the zip root" }
-          if ($names | Where-Object { $_ -like 'data/*' -or $_ -like '*/data/*' }) { throw "data/ inside the release zip" }
-          if ($names | Where-Object { $_ -like '*.zip' }) { throw "nested zip inside the release zip" }
+          # root only: runtime/templates may legitimately contain nested data/ folders or .zip files
+          $rootData = @($names | Where-Object { $_ -like 'data/*' })
+          if ($rootData) { throw "data/ at the release zip root: $($rootData[0])" }
+          $rootZip = @($names | Where-Object { $_ -notlike '*/*' -and $_ -like '*.zip' })
+          if ($rootZip) { throw "nested zip at the release zip root: $($rootZip -join ', ')" }
           if ($names -notcontains 'resources/app.asar') { throw "resources/app.asar missing from the release zip" }
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           $shaFile = "$zip.sha256"
@@ -188,7 +191,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: 心哥成片台-windows-v${{ steps.package.outputs.version }}-zip
+          name: XinGeFilm-windows-v${{ steps.package.outputs.version }}-zip
           if-no-files-found: error
           retention-days: 14
           path: |
@@ -212,7 +215,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: 心哥成片台-windows-v${{ needs.windows-x64-folder.outputs.version }}-zip
+          name: XinGeFilm-windows-v${{ needs.windows-x64-folder.outputs.version }}-zip
           path: release-assets
       - name: Publish the formal GitHub Release (zip + sha256)
         shell: pwsh
