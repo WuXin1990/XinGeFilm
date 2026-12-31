@@ -118,11 +118,11 @@ export async function applyUpdate({ appDir, stagedDir, backupDir, exeName = XING
     for (const name of placed) {
       const target = join(app, name);
       assertOutsideData(app, target, 'program');
-      rmSync(target, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
     for (const { name, backupPath } of backedUp) {
       const target = join(app, name);
-      if (existsSync(target)) rmSync(target, { recursive: true, force: true });
+      if (existsSync(target)) rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       if (existsSync(backupPath)) await moveWithRetry(backupPath, target, { log });
     }
     throw error;

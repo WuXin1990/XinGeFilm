@@ -141,7 +141,7 @@ test('updater replaces program files and preserves data/ byte for byte', async (
     assert.equal(readFileSync(join(app, '我的备注.txt'), 'utf8'), 'user file', 'unknown root files untouched');
     assert.equal(readFileSync(join(backup, '心哥成片台.exe'), 'utf8'), 'exe-old', 'old program files backed up');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -162,7 +162,7 @@ test('updater rolls the old version back when replacement fails midway', async (
       assert.equal(readFileSync(join(app, 'ffmpeg.dll'), 'utf8'), 'dll-old', failAt);
       assert.equal(readFileSync(join(app, 'data', 'studio-home', 'prefs.json'), 'utf8'), 'prefs', failAt);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }
 });
@@ -183,7 +183,7 @@ test('updater refuses a staged package with data/ or without the exe', async () 
       applyUpdate({ appDir: app, stagedDir: staged, backupDir: join(dir, 'backup') }), /心哥成片台\.exe/);
     assert.equal(readFileSync(join(app, '心哥成片台.exe'), 'utf8'), 'exe-old', 'nothing changed');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -224,7 +224,7 @@ test('download verifies SHA-256 before staging; a bad hash stages nothing', asyn
     assert.equal(existsSync(join(dir, 'data', 'update', '0.6.3', 'staged')), false);
     assert.equal(existsSync(join(dir, 'data', 'update', '0.6.3', bad.zip.name)), false, 'bad download deleted');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -278,7 +278,7 @@ test('controller: check prompts with notes, download readies, restart installs v
     assert.ok(spawned[0].args.includes('--app-dir') && spawned[0].args.includes(appDir));
     updates.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

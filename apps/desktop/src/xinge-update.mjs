@@ -14,8 +14,7 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { appendFile } from 'node:fs/promises';
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,7 +61,10 @@ export async function sha256File(path) {
   const { createReadStream } = await import('node:fs');
   const hash = createHash('sha256');
   await new Promise((done, fail) => {
-    createReadStream(path).on('data', (chunk) => hash.update(chunk)).on('error', fail).on('end', done);
+    /* resolve on close, not end: on Windows the caller deletes/renames the file
+       right after hashing, and an open handle can make that fail */
+    const stream = createReadStream(path);
+    stream.on('data', (chunk) => hash.update(chunk)).on('error', fail).on('close', done);
   });
   return hash.digest('hex');
 }
@@ -151,7 +153,11 @@ export async function downloadAndStage({ candidate, updateDir, fetchImpl, onProg
       if (error?.code === 'checksum') { rmSync(partPath, { force: true }); throw error; }
       throw updateError('offline', '下载中断。已下载的部分保留着，联网后再点“立即更新”会接着下。');
     }
-    await new Promise((done, fail) => out.end((error) => (error ? fail(error) : done())));
+    await new Promise((done, fail) => {
+      out.once('error', fail);
+      out.once('close', done);
+      out.end();
+    });
     if (received !== candidate.zip.size) {
       throw updateError('offline', '下载中断（文件还没下完）。已下载的部分保留着，再点“立即更新”会接着下。');
     }
@@ -204,7 +210,9 @@ export function createXingeUpdates({
 
   const publish = (patch) => { state = { ...state, ...patch }; onState({ ...state }); };
   const log = (entry) => {
-    void appendFile(logFile, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`).catch(() => {});
+    /* synchronous: the last line is written right before quit(), and an async
+       append can lose it (and holds the log file open while the app closes) */
+    try { appendFileSync(logFile, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`); } catch { /* logging never blocks an update */ }
   };
 
   /* a finished update leaves its backup under data/update: once the new version is running,
