@@ -49,8 +49,8 @@ test('versions compare strictly as X.Y.Z', () => {
 test('only formal WuXin1990/XinGeFilm releases with exact assets are selected', () => {
   const picked = selectRelease([release('0.6.2'), release('0.6.3'), release('0.6.1')], '0.6.1');
   assert.equal(picked.version, '0.6.3');
-  assert.equal(picked.zip.name, '心哥成片台-windows-v0.6.3.zip');
-  assert.equal(picked.sha256.name, '心哥成片台-windows-v0.6.3.zip.sha256');
+  assert.equal(picked.zip.name, 'XinGeFilm-windows-v0.6.3.zip');
+  assert.equal(picked.sha256.name, 'XinGeFilm-windows-v0.6.3.zip.sha256');
   assert.equal(picked.releaseUrl, 'https://github.com/WuXin1990/XinGeFilm/releases/tag/v0.6.3');
 
   assert.equal(selectRelease([release('0.6.2', { draft: true })], '0.6.1'), null);
@@ -61,7 +61,7 @@ test('only formal WuXin1990/XinGeFilm releases with exact assets are selected', 
   assert.equal(selectRelease([{ ...release('0.6.2'), tag_name: 'v0.6.2-beta' }], '0.6.1'), null);
 
   const wrongHost = release('0.6.2');
-  wrongHost.assets[0] = { ...wrongHost.assets[0], browser_download_url: 'https://example.com/心哥成片台-windows-v0.6.2.zip' };
+  wrongHost.assets[0] = { ...wrongHost.assets[0], browser_download_url: 'https://example.com/XinGeFilm-windows-v0.6.2.zip' };
   assert.equal(selectRelease([wrongHost], '0.6.1'), null, 'download URL host is pinned');
 
   const upstream = release('0.6.2');
@@ -76,16 +76,16 @@ test('only formal WuXin1990/XinGeFilm releases with exact assets are selected', 
   assert.equal(selectRelease([missingSha], '0.6.1'), null, 'checksum asset required');
 
   const wrongName = release('0.6.2');
-  wrongName.assets[0] = { ...wrongName.assets[0], name: 'XinGeFilm-windows-v0.6.2.zip' };
+  wrongName.assets[0] = { ...wrongName.assets[0], name: '心哥成片台-windows-v0.6.2.zip' };
   assert.equal(selectRelease([wrongName], '0.6.1'), null, 'asset name is exact');
 });
 
 test('sha256 file must state exactly the zip', () => {
   const hex = 'a'.repeat(64);
-  assert.equal(parseSha256File(`${hex}  心哥成片台-windows-v0.6.2.zip\n`, '心哥成片台-windows-v0.6.2.zip'), hex);
-  assert.equal(parseSha256File(`${hex.toUpperCase()} *心哥成片台-windows-v0.6.2.zip`, '心哥成片台-windows-v0.6.2.zip'), hex);
-  assert.equal(parseSha256File(`${hex}  other.zip\n`, '心哥成片台-windows-v0.6.2.zip'), null);
-  assert.equal(parseSha256File('not a checksum', '心哥成片台-windows-v0.6.2.zip'), null);
+  assert.equal(parseSha256File(`${hex}  XinGeFilm-windows-v0.6.2.zip\n`, 'XinGeFilm-windows-v0.6.2.zip'), hex);
+  assert.equal(parseSha256File(`${hex.toUpperCase()} *XinGeFilm-windows-v0.6.2.zip`, 'XinGeFilm-windows-v0.6.2.zip'), hex);
+  assert.equal(parseSha256File(`${hex}  other.zip\n`, 'XinGeFilm-windows-v0.6.2.zip'), null);
+  assert.equal(parseSha256File('not a checksum', 'XinGeFilm-windows-v0.6.2.zip'), null);
 });
 
 test('zip entries: no traversal, no absolute paths, no data/', () => {

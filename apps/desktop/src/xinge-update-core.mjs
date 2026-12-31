@@ -36,13 +36,17 @@ export function compareVersions(a, b) {
 
 export const isNewerVersion = (candidate, current) => compareVersions(candidate, current) === 1;
 
-/** The release asset names for a version: the folder-version zip and its checksum. */
+/**
+ * The release asset names for a version: the folder-version zip and its checksum.
+ * ASCII on purpose: GitHub strips non-ASCII characters from Release asset names
+ * on upload, so a Chinese zip name would never match the client.
+ */
 export function assetNames(version) {
-  const zip = `心哥成片台-windows-v${version}.zip`;
+  const zip = `XinGeFilm-windows-v${version}.zip`;
   return { zip, sha256: `${zip}.sha256` };
 }
 
-/** The one download URL an asset of this release may have (Chinese name percent-encoded or not). */
+/** The one download URL an asset of this release may have. */
 export function expectedDownloadUrl(version, name) {
   return `https://github.com/${XINGE_REPO}/releases/download/v${version}/${name}`;
 }
